@@ -34,6 +34,23 @@ Remote Config and disables Analytics collection. This is an explicitly approved
 addition to the baseline screen inventory; no new backend endpoint is needed.
 Release operation is documented in `mobile/README.md`. OTA is a separate task.
 
+## Approved Android OTA update mechanism (2026-12-04)
+
+The user approved xprem control-plane mode hosted separately in Coolify at
+`https://ota.irtaki.chrigui.dev`, with local persistent bundle storage and its
+own PostgreSQL database. The app uses the SDK-compatible `expo-updates` client
+and verifies signed manifests against xprem's public certificate. Compatible
+updates are checked at startup/foreground and immediately applied by reloading
+JS after download; when inactive, reload on next foreground. Network failures
+must not block the app and the mandatory Google Play update gate takes priority.
+No device telemetry/Observe integration is approved. GitHub Actions publishes
+Android updates to the `production` branch after successful mobile CI on `main`,
+after the deployment is configured and publication explicitly enabled. Native
+changes require a higher app and Android build version (new Google Play build);
+OTA cannot change native dependencies. Deployment is managed outside this
+repository in Coolify; see `mobile/README.md` for release operation. Baseline EAS pipeline references
+remain reference-only pending separately approved reconciliation.
+
 ## 1. What Irtaki Is
 
 A mobile app for managing **one** Quran memorization center in Tunisia — enrollment, group management, daily/weekly reporting, performance tracking, offline payment tracking. Single-tenant by design (no multi-center support — see §13). Data must legally stay in Tunisia; this is why hosting is self-hosted Tunisian VPS, not a foreign cloud (see §8).

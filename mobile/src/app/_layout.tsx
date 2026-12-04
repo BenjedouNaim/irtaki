@@ -23,6 +23,7 @@ import { PushNotifications } from '@/features/notifications/components/PushNotif
 import { refreshAccessToken } from '@/shared/api/client';
 import { useAuthStore } from '@/shared/auth';
 import { useRequiredUpdate } from '@/shared/updates/use-required-update';
+import { useImmediateOtaUpdate } from '@/shared/updates/use-immediate-ota-update';
 import { RequiredUpdateScreen } from '@/shared/updates/required-update-screen';
 
 SplashScreen.preventAutoHideAsync();
@@ -39,6 +40,7 @@ const queryClient = new QueryClient({
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const updateStatus = useRequiredUpdate();
+  useImmediateOtaUpdate(updateStatus === 'allowed');
   const [authHydrated, setAuthHydrated] = React.useState(false);
   const authRestorationStarted = React.useRef(false);
 

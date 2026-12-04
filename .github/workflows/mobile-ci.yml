@@ -57,6 +57,16 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
+      - name: Verify native runtime compatibility
+        if: >-
+          steps.changes.outputs.mobile == 'true' &&
+          (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node --test scripts/check-ota-runtime.test.cjs
+          node scripts/check-ota-runtime.cjs "$BASE_SHA"
+
       - name: Install dependencies
         if: steps.changes.outputs.mobile == 'true'
         run: npm ci
@@ -108,3 +118,66 @@ jobs:
       workflow-file: mobile-ci.yml
     secrets:
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+
+  ota-publish:
+    name: Publish Android OTA to xprem
+    needs: mobile-ci
+    if: >-
+      needs.mobile-ci.outputs.changed == 'true' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.XPREM_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: irtaki-android-ota-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      NODE_ENV: production
+      EXPO_NO_DOTENV: '1'
+      EXPO_PUBLIC_API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL }}
+      ANDROID_APPLICATION_ID: com.irtaki.app
+      XPREM_APP_ID: ${{ vars.XPREM_APP_ID }}
+      RELEASE_CHANNEL: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install dependencies (including Expo bundling tools)
+        run: npm ci --include=dev
+      - name: Check production configuration
+        env:
+          XPREM_CERTIFICATE_PEM: ${{ vars.XPREM_CERTIFICATE_PEM }}
+        run: |
+          test -n "$XPREM_APP_ID" || { echo 'Missing XPREM_APP_ID'; exit 1; }
+          test -n "$XPREM_CERTIFICATE_PEM" || { echo 'Missing XPREM_CERTIFICATE_PEM'; exit 1; }
+          test -n "$EXPO_PUBLIC_API_BASE_URL" || { echo 'Missing EXPO_PUBLIC_API_BASE_URL'; exit 1; }
+          XPREM_CERTIFICATE_PATH="$RUNNER_TEMP/xprem-signing-certificate.pem"
+          printf '%s\n' "$XPREM_CERTIFICATE_PEM" > "$XPREM_CERTIFICATE_PATH"
+          openssl x509 -in "$XPREM_CERTIFICATE_PATH" -checkend 0 -noout
+          printf 'XPREM_CERTIFICATE_PATH=%s\n' "$XPREM_CERTIFICATE_PATH" >> "$GITHUB_ENV"
+      - name: Skip obsolete main revisions
+        id: latest
+        run: |
+          HEAD_SHA=$(git ls-remote origin refs/heads/main | cut -f1)
+          test -n "$HEAD_SHA"
+          if [ "$HEAD_SHA" != "$GITHUB_SHA" ]; then
+            echo 'A newer main revision exists; skipping obsolete publication.'
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Export and publish signed Android update
+        if: steps.latest.outputs.publish == 'true'
+        env:
+          EOO_TOKEN: ${{ secrets.XPREM_EOO_TOKEN }}
+        run: |
+          test -n "$EOO_TOKEN" || { echo 'Missing XPREM_EOO_TOKEN'; exit 1; }
+          npx --yes eoas@3.2.8 publish --branch production --platform android --nonInteractive --outputDir dist/ota

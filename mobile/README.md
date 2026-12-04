@@ -89,6 +89,57 @@ Before publishing a higher production minimum, verify on a test Android build
 opens the correct store listing, retains a cached block during a network failure,
 and recovers when the minimum is lowered or the app is updated.
 
+## Android OTA updates (xprem)
+
+OTA sends signed JavaScript and asset updates to compatible Android binaries.
+The self-hosted xprem instance is `https://ota.irtaki.chrigui.dev`, managed
+separately in Coolify. No EAS account is required. iOS and web do not run the
+Android OTA check.
+
+After creating the xprem app, download its **public signing certificate** to a
+local path, then supply these in the ignored native-build `.env`:
+
+- `XPREM_APP_ID`: the app UUID in xprem (not the Google Play package ID).
+- `XPREM_CERTIFICATE_PATH`: path to the public X.509 PEM certificate (relative
+  to `mobile/` or absolute). Never put the private signing key or publish token
+  in the app, `EXPO_PUBLIC_*`, or Git.
+
+The Android release command requires both values, embeds the production channel,
+manifest URL and certificate, and uses `expo.version` as the runtime version.
+The first OTA-enabled binary must be built and distributed through Google Play.
+Older installed binaries cannot receive OTA updates. The embedded bundle remains
+available if the server is unreachable. The app checks at launch and foreground
+once the required store-update gate allows access, downloads verified compatible
+updates, and immediately reloads; a download completed while backgrounded is
+applied on foreground or next cold launch. This can interrupt unsaved user input.
+No update failure is allowed to block normal app use.
+
+### Automatic publication
+
+`mobile-ci.yml` publishes Android to xprem's `production` branch on successful
+mobile CI for a push to `main`, when repository variable `XPREM_PUBLISH_ENABLED`
+is `true`. PRs, tags, obsolete main revisions, and non-mobile-only pushes do not
+publish. The existing web and backend image workflows are unchanged. The CLI is
+pinned to the server version (3.2.8); upgrade the two together.
+
+`expo.version` is also the compatibility boundary: JS and ordinary assets can
+change without bumping it. CI conservatively treats changes to `app.json`,
+`app.config.js`, package/lock files, native build/config inputs, signing certs,
+and native plugins/modules as requiring an increase in **both** `expo.version`
+and `expo.android.versionCode`. This intentionally also covers JS-only package
+updates, to favor safe delivery over heuristics. Devices running older native
+versions do not receive bundles published for the new runtime. Release that new
+binary through Google Play, then raise Firebase's minimum only when it is
+available to all targeted users. Do not change the native build environment
+(application ID, Firebase config, certificate, native prebuild configuration)
+without creating a new runtime version and store build.
+
+Pause future automatic publications by setting `XPREM_PUBLISH_ENABLED=false`.
+This does not revoke an already-published update: use xprem's dashboard to
+republish the last known-good update or roll back the affected runtime, followed
+by a fix on `main`. Test publishing on an internal Android build before enabling production CI;
+verify rollback before wider store distribution. See the [xprem publishing guide](https://mercure-technologies.gitbook.io/xprem/eoas/publish-an-update).
+
 ## Local builds without EAS
 
 Use Node 22 and `npm ci` in `mobile/`. React Native Firebase is pinned to 23.5.0

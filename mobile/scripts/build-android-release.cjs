@@ -110,6 +110,9 @@ function main() {
   process.env.NODE_ENV = 'production';
   require('@expo/env').load(projectRoot, { silent: true });
   const { exp } = require('@expo/config').getConfig(projectRoot);
+  if (!exp.updates?.enabled || !exp.updates.codeSigningCertificate) {
+    throw new Error('Set XPREM_APP_ID and XPREM_CERTIFICATE_PATH for signed OTA-enabled Android releases.');
+  }
   const applicationId = exp.android?.package;
   const firebaseFile = exp.android?.googleServicesFile;
   const versionCode = exp.android?.versionCode;
@@ -157,6 +160,7 @@ function main() {
       env: buildEnv, stdio: 'inherit',
     });
     run(path.join(projectRoot, 'android/gradlew'), [':app:bundleRelease', '--no-daemon',
+      '--max-workers=2', '-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1536m',
       '--no-configuration-cache', '--console=plain', '--init-script',
       path.join(__dirname, 'android-release-signing.gradle')], {
       cwd: path.join(projectRoot, 'android'), env: signingEnv, stdio: 'inherit',
