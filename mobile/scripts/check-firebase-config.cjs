@@ -41,7 +41,13 @@ try {
   assert.ok(config.plugins.includes('@react-native-firebase/app'));
   // Both libraries declare this metadata. Different values fail Android's manifest merge.
   const firebaseConfig = require('../firebase.json')['react-native'];
+  assert.equal(firebaseConfig.analytics_collection_deactivated, true);
+  assert.equal(firebaseConfig.analytics_auto_collection_enabled, false);
+  assert.equal(firebaseConfig.google_analytics_adid_collection_enabled, false);
   const manifest = config._internal.modResults.android.manifest;
+  assert.ok(manifest.manifest['uses-permission'].some((entry) =>
+    entry.$['android:name'] === 'com.google.android.gms.permission.AD_ID' &&
+    entry.$['tools:node'] === 'remove'), 'Android advertising ID permission must be removed');
   const defaultChannel = manifest.manifest.application[0]['meta-data'].find(
     (entry) => entry.$['android:name'] === 'com.google.firebase.messaging.default_notification_channel_id',
   );

@@ -23,6 +23,17 @@ wording in `docs/SA.md`, `docs/TS.md`, and `docs/SAS.md` are superseded by this
 approval. Specification reconciliation is a separate flagged documentation task;
 do not edit those specifications as a side effect of this implementation.
 
+## Approved Android force-update mechanism (2026-12-02)
+
+The user approved Android-only force updates using Firebase Remote Config, with
+`min_android_version` as the minimum supported native store version. The app
+blocks navigation with an Arabic Google Play redirect screen below that minimum.
+When Remote Config is unreachable, use its last activated policy; if none is
+available, allow access. The application sends no account or domain data to
+Remote Config and disables Analytics collection. This is an explicitly approved
+addition to the baseline screen inventory; no new backend endpoint is needed.
+Release operation is documented in `mobile/README.md`. OTA is a separate task.
+
 ## 1. What Irtaki Is
 
 A mobile app for managing **one** Quran memorization center in Tunisia — enrollment, group management, daily/weekly reporting, performance tracking, offline payment tracking. Single-tenant by design (no multi-center support — see §13). Data must legally stay in Tunisia; this is why hosting is self-hosted Tunisian VPS, not a foreign cloud (see §8).

@@ -46,6 +46,49 @@ The backend's service-account JSON is configured separately using
 [`backend/.env.example`](../backend/.env.example). Firebase config files for the
 mobile apps are different from the private service-account key.
 
+## Android force updates (Firebase Remote Config)
+
+The Android app checks the installed native version name (not the JavaScript
+bundle version) before mounting its navigator, and checks again when returning to
+the foreground. iOS and web are unaffected. Existing Firebase app registration
+is reused; there are no additional credentials or backend endpoints.
+
+### Configure the policy
+
+1. Open the same Firebase project used by Android, then **Remote Config → Parameters**.
+2. Add a **String** parameter named `min_android_version`. Set its default value
+   to `0.0.0` (no forced update) and publish the changes.
+3. Release an Android build containing this integration to Google Play. For every
+   later release, increase both `expo.version` (three numeric components, e.g.
+   `1.1.0`) and `expo.android.versionCode` in `app.json`.
+4. Once the desired version is available to **all** targeted users in Google Play
+   (not just a staged rollout or a testing track), set `min_android_version` to
+   that version and publish. Versions below it see a blocking Arabic screen
+   linking to the installed app's Google Play listing; equal and newer versions
+   continue normally.
+
+To undo the requirement, lower the parameter or set it back to `0.0.0` and
+publish. No backend or app redeploy is needed. Checks use a five-minute Firebase
+fetch interval and a seven-second overall deadline, so changes are picked up on
+subsequent startup/foreground checks, subject to caching, network and Firebase
+throttling. On failure the last activated configuration is used, or access is
+allowed if none is available. Missing or malformed version strings do not block.
+
+The policy only affects builds that include the new native integration; older
+already-installed releases cannot be retroactively forced to update. Remote
+Config is a client-side compatibility gate, not a backend authorization control.
+The Firebase Analytics package is a required peer of Remote Config, but analytics
+collection is permanently deactivated in `firebase.json` and Android advertising
+permissions are excluded in `app.json`. No analytics targeting,
+student data, account information or report contents are sent to Remote Config by
+the application; Firebase uses its installation identifier and technical metadata
+for the service. See [Firebase privacy information](https://firebase.google.com/support/privacy).
+
+Before publishing a higher production minimum, verify on a test Android build
+(or separate Firebase test project) that the required screen blocks all routes,
+opens the correct store listing, retains a cached block during a network failure,
+and recovers when the minimum is lowered or the app is updated.
+
 ## Local builds without EAS
 
 Use Node 22 and `npm ci` in `mobile/`. React Native Firebase is pinned to 23.5.0
