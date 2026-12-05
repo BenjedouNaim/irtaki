@@ -20,7 +20,9 @@ import { enforceRTL } from '@/shared/config/rtl';
 import { AppViewport } from '@/shared/components/AppViewport';
 import { PushNotifications } from '@/features/notifications/components/PushNotifications';
 
-import { refreshAccessToken } from '@/shared/api/client';
+import { restoreFirebaseToken } from '@/shared/auth/firebase-session';
+import { request } from '@/shared/api/client';
+import type { MeResponse } from '@/shared/api/me.client';
 import { useAuthStore } from '@/shared/auth';
 
 SplashScreen.preventAutoHideAsync();
@@ -50,10 +52,26 @@ export default function RootLayout() {
     enforceRTL();
   }, []);
 
+  // Never let one Google account inherit a previous account's cached data.
+  useEffect(
+    () =>
+      useAuthStore.subscribe((next, previous) => {
+        if (next.userId !== previous.userId) queryClient.clear();
+      }),
+    [],
+  );
+
   useEffect(() => {
     async function restoreSession() {
       try {
-        await refreshAccessToken();
+        const token = await restoreFirebaseToken();
+        if (token) {
+          const me = await request<MeResponse>('/me', {
+            skipAuth: true,
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          useAuthStore.getState().setSession(token, me.role, me.id);
+        }
       } catch {
         // Not authenticated
       } finally {

@@ -1,3 +1,4 @@
+import { signInFixture } from '../shared/firebase-fixtures';
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -6,10 +7,6 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import {
   purgeNotificationLog,
@@ -22,17 +19,11 @@ describe('GET /memberships/mine (F-MEM-01 / API-025 Integration)', () => {
 
   const testEmailDomain = '@test-own-membership.com';
   const testGroupPrefix = 'F-MEM-01 test group';
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -73,10 +64,6 @@ describe('GET /memberships/mine (F-MEM-01 / API-025 Integration)', () => {
       'DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)',
       [`%${testEmailDomain}`],
     );
-    await dataSource.query(
-      'DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)',
-      [`%${testEmailDomain}`],
-    );
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [
       `%${testEmailDomain}`,
     ]);
@@ -86,25 +73,19 @@ describe('GET /memberships/mine (F-MEM-01 / API-025 Integration)', () => {
     role: UserRole,
   ): Promise<{ accessToken: string; userId: string }> {
     const email = `${role.toLowerCase()}-${uuidv7()}${testEmailDomain}`;
-    const password = 'Password123!';
-    const registration = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password, timezone: 'Africa/Tunis' })
-      .expect(HttpStatus.CREATED);
 
-    const userId = registration.body.id as string;
+    const registration = await signInFixture(app, email, 'Africa/Tunis');
+
+    const userId = registration.body.id;
     await dataSource.query(
       'UPDATE users SET role = $1, full_name = $2, gender = $3 WHERE id = $4',
       [role, `${role} test user`, 'Male', userId],
     );
 
-    const login = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password })
-      .expect(HttpStatus.OK);
+    const login = await signInFixture(app, email);
 
     return {
-      accessToken: login.body.access_token as string,
+      accessToken: login.body.access_token,
       userId,
     };
   }

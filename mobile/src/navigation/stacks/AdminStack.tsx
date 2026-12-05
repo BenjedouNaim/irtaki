@@ -15,11 +15,6 @@ import type { AdminDashboardDto } from '@/shared/api/dashboard.client';
 import { useDashboard } from '@/features/dashboard/hooks/useDashboard';
 import { describeDashboardError } from '@/features/dashboard/utils/dashboardCopy';
 import { AdminSummaryTiles } from '@/features/admin/components/AdminSummaryTiles';
-import {
-  useAuthStore,
-  getStoredRefreshToken,
-  deleteStoredRefreshToken,
-} from '@/shared/auth/authStore';
 
 /** Figma 39:35 — the role line under the frame's centre-name headline. */
 const ROLE_LINE = 'مدير · قراءة كاملة، وإعدادات هيكلية فقط';
@@ -57,15 +52,10 @@ export function AdminStack() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      const refreshToken = await getStoredRefreshToken();
-      if (refreshToken) {
-        await logoutUser(refreshToken);
-      }
+      await logoutUser();
     } catch {
       // Best effort logout on API failure
     } finally {
-      await deleteStoredRefreshToken();
-      useAuthStore.getState().clearSession();
       setIsLoggingOut(false);
     }
   };

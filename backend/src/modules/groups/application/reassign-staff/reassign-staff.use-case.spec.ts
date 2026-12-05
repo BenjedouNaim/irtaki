@@ -60,7 +60,7 @@ describe('ReassignStaffUseCase', () => {
     fullName: 'الشيخ الجديد',
     role: UserRole.Teacher,
     gender: 'Male',
-    passwordHash: 'hash',
+    firebaseUid: 'hash',
     timezone: 'Africa/Tunis',
   });
 
@@ -70,7 +70,7 @@ describe('ReassignStaffUseCase', () => {
     fullName: 'المساعد الجديد',
     role: UserRole.Assistant,
     gender: 'Male',
-    passwordHash: 'hash',
+    firebaseUid: 'hash',
     timezone: 'Africa/Tunis',
   });
 
@@ -288,7 +288,7 @@ describe('ReassignStaffUseCase', () => {
       fullName: 'الشيخ الجديد',
       role: UserRole.Student, // Not Teacher
       gender: 'Male',
-      passwordHash: 'hash',
+      firebaseUid: 'hash',
       timezone: 'Africa/Tunis',
     });
     const invalidAssistant = new User({
@@ -297,7 +297,7 @@ describe('ReassignStaffUseCase', () => {
       fullName: 'المساعد الجديد',
       role: UserRole.User, // Not Assistant
       gender: 'Male',
-      passwordHash: 'hash',
+      firebaseUid: 'hash',
       timezone: 'Africa/Tunis',
     });
 
@@ -357,7 +357,7 @@ describe('ReassignStaffUseCase', () => {
       fullName: 'الشيخ الحالي',
       role: UserRole.Teacher,
       gender: 'Male',
-      passwordHash: 'hash',
+      firebaseUid: 'hash',
       timezone: 'Africa/Tunis',
     });
     const currentAssistantUser = new User({
@@ -366,7 +366,7 @@ describe('ReassignStaffUseCase', () => {
       fullName: 'المساعد الحالي',
       role: UserRole.Assistant,
       gender: 'Male',
-      passwordHash: 'hash',
+      firebaseUid: 'hash',
       timezone: 'Africa/Tunis',
     });
 
@@ -406,7 +406,7 @@ describe('ReassignStaffUseCase', () => {
       fullName: 'الشيخ الحالي',
       role: UserRole.Teacher,
       gender: 'Male',
-      passwordHash: 'hash',
+      firebaseUid: 'hash',
       timezone: 'Africa/Tunis',
     });
 

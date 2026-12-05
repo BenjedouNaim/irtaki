@@ -16,8 +16,9 @@ export class UserTypeOrmEntity {
   @Column({ type: 'varchar' })
   email!: string;
 
-  @Column({ name: 'password_hash', type: 'varchar' })
-  passwordHash!: string;
+  @Index('uq_users_firebase_uid', { unique: true })
+  @Column({ name: 'firebase_uid', type: 'varchar' })
+  firebaseUid!: string;
 
   @Column({
     type: 'varchar',
@@ -33,9 +34,6 @@ export class UserTypeOrmEntity {
 
   @Column({ type: 'varchar' })
   timezone!: string;
-
-  @Column({ name: 'must_change_password', type: 'boolean', default: false })
-  mustChangePassword!: boolean;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

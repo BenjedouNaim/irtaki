@@ -1,3 +1,4 @@
+import { fixtureToken } from '../shared/firebase-fixtures';
 /**
  * F-TEST-03 — rate limiting (APIS §9.8, TS §16/§36, NFR-22, ISS-19).
  *
@@ -15,7 +16,6 @@
  * spend the `/auth/*` budget this spec is measuring.
  */
 import { HttpStatus, INestApplication } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getOptionsToken } from '@nestjs/throttler';
 import request from 'supertest';
@@ -32,14 +32,6 @@ import {
   RATE_LIMIT_WINDOW_SECONDS,
   buildThrottlerOptions,
 } from '../../src/config/rate-limit.config';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
-import {
-  IPasswordHasher,
-  PASSWORD_HASHER,
-} from '../../src/modules/identity/domain/password-hasher.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import { ErrorEnvelope } from '../../src/shared/filters/http-exception.filter';
 import {
@@ -49,7 +41,6 @@ import {
 
 const TEST_EMAIL_DOMAIN = '@test-rate-limiting.com';
 const TEST_GROUP_PREFIX = 'F-TEST-03 rate limit group';
-const PASSWORD = 'Password123!';
 
 interface SeededUser {
   userId: string;
@@ -61,7 +52,6 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
 
   let app: INestApplication<App>;
   let dataSource: DataSource;
-  let jwtService: JwtService;
   let groupId: string;
 
   /**
@@ -70,16 +60,10 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
    */
   let authRequestsMade = 0;
 
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
-
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
       // The shipped defaults, not the suite-wide relaxed environment.
       .overrideProvider(getOptionsToken())
       .useValue(buildThrottlerOptions(DEFAULT_RATE_LIMITS))
@@ -94,7 +78,6 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
     stopScheduledJobs(app);
 
     dataSource = app.get(DataSource);
-    jwtService = app.get(JwtService);
     await cleanDatabase();
 
     const teacher = await seedUser(UserRole.Teacher);
@@ -150,10 +133,6 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
       'DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)',
       [email],
     );
-    await dataSource.query(
-      'DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)',
-      [email],
-    );
     // DBT-17 holds ON DELETE RESTRICT references to these users.
     await purgeNotificationLog(dataSource);
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [email]);
@@ -162,41 +141,31 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
   async function seedUser(role: UserRole): Promise<SeededUser> {
     const email = `${role.toLowerCase()}-${uuidv7()}${TEST_EMAIL_DOMAIN}`;
     const userId = uuidv7();
-    const hasher = app.get<IPasswordHasher>(PASSWORD_HASHER);
-    const hash = await hasher.hash(PASSWORD);
     await dataSource.query(
-      `INSERT INTO users (id, email, password_hash, role, full_name, gender, timezone, created_at, updated_at)
+      `INSERT INTO users (id, email, firebase_uid, role, full_name, gender, timezone, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, 'Male', 'Africa/Tunis', now(), now())`,
-      [userId, email, hash, role, `${role} ${userId.slice(0, 8)}`],
+      [
+        userId,
+        email,
+        `fixture:${email}`,
+        role,
+        `${role} ${userId.slice(0, 8)}`,
+      ],
     );
     return { userId, email };
   }
 
   /** Signs a real access token without spending the `/auth/*` budget. */
-  async function accessTokenFor(
-    user: SeededUser,
-    role: string,
-  ): Promise<string> {
-    return jwtService.signAsync(
-      { sub: user.userId, email: user.email, role },
-      {
-        secret:
-          process.env.JWT_ACCESS_SECRET ??
-          'dev-secret-key-must-be-changed-in-prod-min-32-chars',
-        expiresIn: '15m',
-      },
-    );
+  function accessTokenFor(user: SeededUser): Promise<string> {
+    return Promise.resolve(fixtureToken(user.email));
   }
 
   /** One `/auth/*` request, counted against the tracked IP budget. */
   async function authRequest(): Promise<request.Response> {
     authRequestsMade += 1;
     return request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({
-        email: `never-registered-${uuidv7()}${TEST_EMAIL_DOMAIN}`,
-        password: 'WrongPassword123!',
-      });
+      .post('/api/v1/auth/google')
+      .send({ id_token: 'invalid-token' });
   }
 
   function expectRateLimitedEnvelope(body: unknown): void {
@@ -261,7 +230,7 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
 
     it(`answers 429 RATE_LIMITED once ${DEFAULT_JOIN_REQUEST_RATE_LIMIT} submissions in the window are exceeded`, async () => {
       flooder = await seedUser(UserRole.User);
-      const token = await accessTokenFor(flooder, 'User');
+      const token = await accessTokenFor(flooder);
       const statuses: number[] = [];
 
       for (
@@ -297,7 +266,7 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
 
     it('is tracked per user (TS §16), so a flooder never locks another applicant out', async () => {
       const innocent = await seedUser(UserRole.User);
-      const token = await accessTokenFor(innocent, 'User');
+      const token = await accessTokenFor(innocent);
 
       const response = await request(app.getHttpServer())
         .post('/api/v1/join-requests')
@@ -342,8 +311,8 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
       // means (APIS §9.8) — and no user is created as a side effect.
       const email = `throttled-register-${uuidv7()}${TEST_EMAIL_DOMAIN}`;
       const response = await request(app.getHttpServer())
-        .post('/api/v1/auth/register')
-        .send({ email, password: PASSWORD, timezone: 'Africa/Tunis' });
+        .post('/api/v1/auth/google')
+        .send({ id_token: fixtureToken(email), timezone: 'Africa/Tunis' });
 
       expect(response.status).toBe(HttpStatus.TOO_MANY_REQUESTS);
       expectRateLimitedEnvelope(response.body);
@@ -357,7 +326,7 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
 
     it('leaves every other endpoint unthrottled (APIS §9.8)', async () => {
       const student = await seedUser(UserRole.Student);
-      const token = await accessTokenFor(student, 'Student');
+      const token = await accessTokenFor(student);
 
       // Well past both budgets, on a route in neither scope: never a 429.
       for (let i = 0; i < DEFAULT_AUTH_RATE_LIMIT * 3; i += 1) {

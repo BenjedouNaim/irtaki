@@ -20,6 +20,10 @@ if (
   );
   process.exit(1);
 }
+if (!process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID) {
+  console.error('Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID from the Firebase Google provider configuration.');
+  process.exit(1);
+}
 const result = spawnSync(
   'npx',
   ['expo', `run:${platform}`, ...process.argv.slice(3)],

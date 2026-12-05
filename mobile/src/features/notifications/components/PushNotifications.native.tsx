@@ -127,7 +127,7 @@ export function PushNotifications() {
         if (me.role !== previousRole) queryClient.clear();
         else void queryClient.invalidateQueries();
         if (me.role !== session.role && session.accessToken) {
-          session.setSession(session.accessToken, me.role);
+          session.setSession(session.accessToken, me.role, me.id);
         }
         const destination = await pushDestination(
           pending,

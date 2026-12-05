@@ -33,7 +33,13 @@ module.exports = ({ config }) => {
           'expo-build-properties',
       ),
       ['expo-notifications', { defaultChannel: 'irtaki' }],
-      ...(firebaseConfigured ? ['@react-native-firebase/app'] : []),
+      ...(firebaseConfigured
+        ? ['@react-native-firebase/app', '@react-native-google-signin/google-signin']
+        : []),
+      // The Auth config plugin only applies iOS URL-scheme mods. Android-only
+      // builds use native autolinking and do not require an iOS Firebase file.
+      ...(iosFile ? ['@react-native-firebase/auth'] : []),
+      ...(androidFile ? ['./plugins/with-local-debug-signing.cjs'] : []),
       ['expo-build-properties', { ios: { useFrameworks: 'static' } }],
     ],
   };

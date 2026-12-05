@@ -37,7 +37,8 @@ describe('TerminateMembershipUseCase (Unit)', () => {
     };
 
     mockUserRepo = {
-      findByEmail: jest.fn(),
+      findByFirebaseUid: jest.fn(),
+      create: jest.fn(),
       findById: jest.fn(),
       findPageByRole: jest.fn(),
       countByRole: jest.fn(),

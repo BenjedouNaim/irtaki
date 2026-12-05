@@ -17,11 +17,6 @@ import { TextInputField } from '@/features/auth/components/TextInputField';
 import { getMe, updateProfile, MeResponse } from '@/shared/api/me.client';
 import { logoutUser } from '@/shared/api/auth.client';
 import { ApiError } from '@/shared/api/types';
-import {
-  useAuthStore,
-  getStoredRefreshToken,
-  deleteStoredRefreshToken,
-} from '@/shared/auth/authStore';
 
 export const updateProfileSchema = z.object({
   timezone: z.string().trim().min(1, 'المنطقة الزمنية مطلوبة'),
@@ -169,15 +164,10 @@ export function ProfileScreen() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      const refreshToken = await getStoredRefreshToken();
-      if (refreshToken) {
-        await logoutUser(refreshToken);
-      }
+      await logoutUser();
     } catch {
       // Best effort logout on API failure
     } finally {
-      await deleteStoredRefreshToken();
-      useAuthStore.getState().clearSession();
       setIsLoggingOut(false);
     }
   };

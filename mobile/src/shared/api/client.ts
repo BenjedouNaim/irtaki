@@ -1,10 +1,7 @@
 import Constants from 'expo-constants';
-import {
-  useAuthStore,
-  getStoredRefreshToken,
-  storeRefreshToken,
-  deleteStoredRefreshToken,
-} from '../auth/authStore';
+import { useAuthStore } from '../auth/authStore';
+import { getFirebaseToken, signOutFirebase } from '../auth/firebase-session';
+import { unregisterPushDevice } from '@/features/notifications/services/push-session';
 import {
   ApiError,
   ApiErrorEnvelope,
@@ -25,90 +22,16 @@ export function getBaseUrl(): string {
   return 'http://localhost:3000/api/v1';
 }
 
-let isRefreshing = false;
-let refreshPromise: Promise<string | null> | null = null;
+async function currentToken(forceRefresh = false): Promise<string | null> {
+  const userId = useAuthStore.getState().userId;
+  const token = await getFirebaseToken(forceRefresh);
+  if (useAuthStore.getState().userId !== userId) return null;
+  if (token && userId) useAuthStore.setState({ accessToken: token });
+  return token;
+}
 
 export async function refreshAccessToken(): Promise<string | null> {
-  if (isRefreshing && refreshPromise) {
-    return refreshPromise;
-  }
-
-  isRefreshing = true;
-  refreshPromise = (async () => {
-    try {
-      const storedRefreshToken = await getStoredRefreshToken();
-      if (!storedRefreshToken) {
-        useAuthStore.getState().clearSession();
-        return null;
-      }
-
-      const url = `${getBaseUrl()}/auth/refresh`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          refresh_token: storedRefreshToken,
-        }),
-      });
-
-      if (!response.ok) {
-        await deleteStoredRefreshToken();
-        useAuthStore.getState().clearSession();
-        return null;
-      }
-
-      const data = await response.json();
-      const payload = data.data || data;
-      const newAccessToken = payload.access_token || payload.accessToken;
-      const newRefreshToken = payload.refresh_token || payload.refreshToken;
-
-      if (newRefreshToken) {
-        await storeRefreshToken(newRefreshToken);
-      }
-
-      let role = useAuthStore.getState().role;
-      if (!role && newAccessToken) {
-        try {
-          const parts = newAccessToken.split('.');
-          if (parts[1]) {
-            const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-            const binaryStr =
-              typeof atob !== 'undefined'
-                ? atob(base64)
-                : Buffer.from(base64, 'base64').toString('binary');
-            const decoded = JSON.parse(binaryStr);
-            if (decoded && decoded.role) {
-              role = decoded.role;
-            }
-          }
-        } catch {
-          // ignore decode error
-        }
-      }
-
-      if (newAccessToken && role) {
-        useAuthStore.getState().setSession(newAccessToken, role);
-      } else if (newAccessToken) {
-        useAuthStore.setState({
-          accessToken: newAccessToken,
-          isAuthenticated: true,
-        });
-      }
-
-      return newAccessToken ?? null;
-    } catch {
-      await deleteStoredRefreshToken();
-      useAuthStore.getState().clearSession();
-      return null;
-    } finally {
-      isRefreshing = false;
-      refreshPromise = null;
-    }
-  })();
-
-  return refreshPromise;
+  return currentToken(true);
 }
 
 export async function request<T>(
@@ -140,11 +63,17 @@ export async function request<T>(
     ...(customHeaders as Record<string, string>),
   };
 
+  const callerId = useAuthStore.getState().userId;
   if (!skipAuth) {
-    const accessToken = useAuthStore.getState().accessToken;
-    if (accessToken) {
-      headers.Authorization = `Bearer ${accessToken}`;
+    let accessToken: string | null;
+    try {
+      accessToken = await currentToken();
+    } catch {
+      throw new NetworkError(
+        'تعذر التحقق من الجلسة. يرجى التحقق من اتصال الإنترنت.',
+      );
     }
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   }
 
   let response: Response;
@@ -167,9 +96,16 @@ export async function request<T>(
   if (
     response.status === 401 &&
     !skipAuth &&
-    !endpoint.includes('/auth/refresh')
+    useAuthStore.getState().userId === callerId
   ) {
-    const newAccessToken = await refreshAccessToken();
+    let newAccessToken: string | null;
+    try {
+      newAccessToken = await refreshAccessToken();
+    } catch {
+      throw new NetworkError(
+        'تعذر تجديد الجلسة. يرجى التحقق من اتصال الإنترنت.',
+      );
+    }
     if (newAccessToken) {
       headers.Authorization = `Bearer ${newAccessToken}`;
       try {
@@ -183,6 +119,20 @@ export async function request<T>(
           err instanceof Error ? err.message : 'Network request failed',
         );
       }
+    }
+  }
+
+  if (
+    response.status === 401 &&
+    !skipAuth &&
+    callerId &&
+    useAuthStore.getState().userId === callerId
+  ) {
+    // A confirmed unauthorized session must not leave protected screens open.
+    await unregisterPushDevice().catch(() => {});
+    if (useAuthStore.getState().userId === callerId) {
+      await signOutFirebase().catch(() => {});
+      useAuthStore.getState().clearSession();
     }
   }
 

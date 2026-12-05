@@ -12,12 +12,11 @@ import {
 export interface CreateUserProps {
   id?: string;
   email: string;
-  passwordHash: string;
+  firebaseUid: string;
   role?: UserRole;
   fullName?: string | null;
   gender?: 'Male' | 'Female' | null;
   timezone: string;
-  mustChangePassword?: boolean;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -25,24 +24,22 @@ export interface CreateUserProps {
 export class User {
   private readonly _id: string;
   private _email: string;
-  private _passwordHash: string;
+  private _firebaseUid: string;
   private _role: UserRole;
   private _fullName: string | null;
   private _gender: 'Male' | 'Female' | null;
   private _timezone: string;
-  private _mustChangePassword: boolean;
   private readonly _createdAt: Date;
   private _updatedAt: Date;
 
   constructor(props: CreateUserProps) {
     this._id = props.id ?? uuidv7();
     this._email = props.email.toLowerCase().trim();
-    this._passwordHash = props.passwordHash;
+    this._firebaseUid = props.firebaseUid;
     this._role = props.role ?? UserRole.User;
     this._fullName = props.fullName ?? null;
     this._gender = props.gender ?? null;
     this._timezone = props.timezone;
-    this._mustChangePassword = props.mustChangePassword ?? false;
     this._createdAt = props.createdAt ?? new Date();
     this._updatedAt = props.updatedAt ?? new Date();
   }
@@ -55,8 +52,8 @@ export class User {
     return this._email;
   }
 
-  get passwordHash(): string {
-    return this._passwordHash;
+  get firebaseUid(): string {
+    return this._firebaseUid;
   }
 
   get role(): UserRole {
@@ -75,10 +72,6 @@ export class User {
     return this._timezone;
   }
 
-  get mustChangePassword(): boolean {
-    return this._mustChangePassword;
-  }
-
   get createdAt(): Date {
     return this._createdAt;
   }
@@ -89,11 +82,6 @@ export class User {
 
   updateTimezone(timezone: string): void {
     this._timezone = timezone;
-    this._updatedAt = new Date();
-  }
-
-  updatePassword(passwordHash: string): void {
-    this._passwordHash = passwordHash;
     this._updatedAt = new Date();
   }
 

@@ -32,8 +32,7 @@ describe('AppConfig Environment Validation', () => {
       validate({
         NODE_ENV: Environment.Production,
         DB_NAME: 'irtaki',
-        JWT_ACCESS_SECRET: 'production-access-secret-32-chars-long',
-        JWT_REFRESH_PEPPER: 'production-refresh-pepper-32-chars-long',
+
         HEALTHCHECKS_ENABLED: 'false',
       }),
     ).toThrow(/FCM_SERVICE_ACCOUNT_JSON/);
@@ -47,8 +46,6 @@ describe('AppConfig Environment Validation', () => {
       DB_NAME: 'irtaki',
       DB_USER: 'irtaki',
       DB_PASS: 'irtaki',
-      JWT_ACCESS_SECRET: 'dev-jwt-access-secret-minimum-32-chars-key',
-      JWT_REFRESH_PEPPER: 'dev-jwt-refresh-pepper-minimum-32-chars-key',
     };
 
     const result = validate(validConfig);
@@ -75,8 +72,6 @@ describe('AppConfig Environment Validation', () => {
       // DB_NAME is rejected earlier, by the field validators, and is covered by
       // its own tests below.
       DB_NAME: 'irtaki',
-      JWT_ACCESS_SECRET: 'dev-secret-key-must-be-changed-in-prod-min-32-chars',
-      JWT_REFRESH_PEPPER: 'dev-pepper-key-must-be-changed-in-prod-min-32-chars',
     };
 
     expect(() => validate(prodConfigMissingSecrets)).toThrow(
@@ -96,8 +91,6 @@ describe('AppConfig Environment Validation', () => {
       PORT: '3000',
       DB_HOST: 'db',
       DB_NAME: 'irtaki',
-      JWT_ACCESS_SECRET: 'a-real-production-access-secret-32-chars-long',
-      JWT_REFRESH_PEPPER: 'a-real-production-refresh-pepper-32-chars-long',
     };
 
     const pingUrls = Object.fromEntries(
@@ -146,18 +139,6 @@ describe('AppConfig Environment Validation', () => {
         expect(result[key]).toBeUndefined();
       }
     });
-
-    it.each(['JWT_ACCESS_SECRET', 'JWT_REFRESH_PEPPER'])(
-      'still requires %s when production monitoring is disabled',
-      (missing) => {
-        const config: Record<string, unknown> = {
-          ...prodConfig,
-          HEALTHCHECKS_ENABLED: 'false',
-        };
-        delete config[missing];
-        expect(() => validate(config)).toThrow(new RegExp(missing));
-      },
-    );
 
     it.each(['true', undefined])(
       'requires production ping URLs when HEALTHCHECKS_ENABLED is %s',

@@ -27,9 +27,8 @@ export class UserRepository implements IUserRepository {
     private readonly repo: Repository<UserTypeOrmEntity>,
   ) {}
 
-  async findByEmail(email: string): Promise<User | null> {
-    const normalized = email.toLowerCase().trim();
-    const entity = await this.repo.findOne({ where: { email: normalized } });
+  async findByFirebaseUid(firebaseUid: string): Promise<User | null> {
+    const entity = await this.repo.findOne({ where: { firebaseUid } });
     if (!entity) return null;
     return this.toDomain(entity);
   }
@@ -112,6 +111,11 @@ export class UserRepository implements IUserRepository {
     return this.toDomain(saved);
   }
 
+  async create(user: User): Promise<User> {
+    await this.repo.insert(this.toEntity(user));
+    return user;
+  }
+
   async promoteToStudent(
     userId: string,
     fullName: string,
@@ -159,12 +163,11 @@ export class UserRepository implements IUserRepository {
     return new User({
       id: entity.id,
       email: entity.email,
-      passwordHash: entity.passwordHash,
+      firebaseUid: entity.firebaseUid,
       role: entity.role as UserRole,
       fullName: entity.fullName,
       gender: entity.gender as 'Male' | 'Female' | null,
       timezone: entity.timezone,
-      mustChangePassword: entity.mustChangePassword,
       createdAt: entity.createdAt,
       updatedAt: entity.updatedAt,
     });
@@ -174,12 +177,11 @@ export class UserRepository implements IUserRepository {
     const entity = new UserTypeOrmEntity();
     entity.id = domain.id;
     entity.email = domain.email;
-    entity.passwordHash = domain.passwordHash;
+    entity.firebaseUid = domain.firebaseUid;
     entity.role = domain.role;
     entity.fullName = domain.fullName;
     entity.gender = domain.gender;
     entity.timezone = domain.timezone;
-    entity.mustChangePassword = domain.mustChangePassword;
     entity.createdAt = domain.createdAt;
     entity.updatedAt = domain.updatedAt;
     return entity;

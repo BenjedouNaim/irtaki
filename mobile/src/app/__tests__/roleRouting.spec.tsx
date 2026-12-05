@@ -4,7 +4,6 @@ import type { Role } from '@/shared/auth';
 import { useAuthStore } from '@/shared/auth';
 import AuthLayout from '../(auth)/_layout';
 import LoginPage from '../(auth)/login';
-import RegisterPage from '../(auth)/register';
 import AdminRoute from '../(app)/admin';
 import AssistantRoute from '../(app)/assistant';
 import StudentRoute from '../(app)/student';
@@ -38,14 +37,10 @@ jest.mock('react-native-safe-area-context', () => ({
 interface LoginScreenProps {
   onLoginSuccess?: (role: string) => void;
 }
-interface RegisterScreenProps {
-  onRegisterSuccess?: () => void;
-}
 
 const mockCaptured: {
   login: LoginScreenProps;
-  register: RegisterScreenProps;
-} = { login: {}, register: {} };
+} = { login: {} };
 
 /**
  * Each Home screen and each auth screen has its own spec; these stubs keep
@@ -86,18 +81,6 @@ jest.mock('@/features/auth/screens/LoginScreen', () => {
     LoginScreen: (props: LoginScreenProps) => {
       mockCaptured.login = props;
       return ReactModule.createElement(RNText, { testID: 'login-screen' });
-    },
-  };
-});
-
-jest.mock('@/features/auth/screens/RegisterScreen', () => {
-  const ReactModule = jest.requireActual<typeof React>('react');
-  const { Text: RNText } =
-    jest.requireActual<typeof import('react-native')>('react-native');
-  return {
-    RegisterScreen: (props: RegisterScreenProps) => {
-      mockCaptured.register = props;
-      return ReactModule.createElement(RNText, { testID: 'register-screen' });
     },
   };
 });
@@ -154,7 +137,6 @@ describe('Role-based routing (F-DASH-02)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCaptured.login = {};
-    mockCaptured.register = {};
     useAuthStore.getState().clearSession();
   });
 
@@ -166,7 +148,7 @@ describe('Role-based routing (F-DASH-02)', () => {
     });
 
     it.each(ROLE_ROUTING)('sends $role to $screen', ({ role, route }) => {
-      useAuthStore.getState().setSession('token', role);
+      useAuthStore.getState().setSession('token', role, 'local-user-id');
 
       render(<Index />);
 
@@ -192,18 +174,6 @@ describe('Role-based routing (F-DASH-02)', () => {
     );
   });
 
-  describe('post-registration', () => {
-    it('replaces the register screen with SCR-05 (API-001 yields role=User)', () => {
-      render(<RegisterPage />);
-
-      act(() => {
-        mockCaptured.register.onRegisterSuccess?.();
-      });
-
-      expect(mockReplace).toHaveBeenCalledWith('/(app)/user');
-    });
-  });
-
   describe('auth layout bounce-out', () => {
     it('renders the auth stack when there is no session', () => {
       render(<AuthLayout />);
@@ -214,7 +184,7 @@ describe('Role-based routing (F-DASH-02)', () => {
     it.each(ROLE_ROUTING)(
       'bounces an authenticated $role off the auth screens to $screen',
       ({ role, route }) => {
-        useAuthStore.getState().setSession('token', role);
+        useAuthStore.getState().setSession('token', role, 'local-user-id');
 
         render(<AuthLayout />);
 

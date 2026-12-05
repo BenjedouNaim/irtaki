@@ -18,8 +18,6 @@ jest.mock('@/shared/auth/authStore', () => {
   const original = jest.requireActual('@/shared/auth/authStore');
   return {
     ...original,
-    getStoredRefreshToken: jest.fn().mockResolvedValue('stored-refresh-token'),
-    deleteStoredRefreshToken: jest.fn().mockResolvedValue(undefined),
   };
 });
 
@@ -224,10 +222,16 @@ describe('ProfileScreen (SCR-34)', () => {
     expect(getByDisplayValue('UTC')).toBeTruthy();
   });
 
-  it('logs out with a single tap: best-effort POST /auth/logout, then clears the session (UF §9)', async () => {
+  it('logs out with a single tap: ends Firebase session and clears local state (UF §9)', async () => {
     jest.spyOn(meApi, 'getMe').mockResolvedValueOnce(sampleProfile);
-    jest.spyOn(authApi, 'logoutUser').mockResolvedValueOnce(undefined);
-    useAuthStore.getState().setSession('access-token', 'Student');
+    jest
+      .spyOn(authApi, 'logoutUser')
+      .mockImplementationOnce(async () =>
+        useAuthStore.getState().clearSession(),
+      );
+    useAuthStore
+      .getState()
+      .setSession('access-token', 'Student', 'local-user-id');
 
     const { findByTestId, getByTestId } = await render(<ProfileScreen />);
 
@@ -237,7 +241,7 @@ describe('ProfileScreen (SCR-34)', () => {
       fireEvent.press(getByTestId('profile-logout-button'));
     });
 
-    expect(authApi.logoutUser).toHaveBeenCalledWith('stored-refresh-token');
+    expect(authApi.logoutUser).toHaveBeenCalledWith();
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 

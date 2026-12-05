@@ -1,65 +1,29 @@
-import {
-  useAuthStore,
-  getStoredRefreshToken,
-  storeRefreshToken,
-  deleteStoredRefreshToken,
-  REFRESH_TOKEN_KEY,
-} from '../authStore';
-import * as SecureStore from 'expo-secure-store';
-
-jest.mock('expo-secure-store', () => ({
-  getItemAsync: jest.fn(),
-  setItemAsync: jest.fn(),
-  deleteItemAsync: jest.fn(),
-}));
+import { useAuthStore } from '../authStore';
 
 describe('AuthStore', () => {
-  beforeEach(() => {
+  beforeEach(() => useAuthStore.getState().clearSession());
+  it('stores the local user ID separately from Firebase identity', () => {
+    useAuthStore
+      .getState()
+      .setSession('firebase-id-token', 'Student', 'local-user-id');
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: 'firebase-id-token',
+      userId: 'local-user-id',
+      role: 'Student',
+      isAuthenticated: true,
+      isLoading: false,
+    });
+  });
+  it('clears all identity and session fields', () => {
+    useAuthStore
+      .getState()
+      .setSession('firebase-id-token', 'Student', 'local-user-id');
     useAuthStore.getState().clearSession();
-    jest.clearAllMocks();
-  });
-
-  it('initializes with unauthenticated state', () => {
-    const state = useAuthStore.getState();
-    expect(state.accessToken).toBeNull();
-    expect(state.role).toBeNull();
-    expect(state.isAuthenticated).toBe(false);
-  });
-
-  it('updates state when setSession is called', () => {
-    useAuthStore.getState().setSession('access-token-123', 'Student');
-    const state = useAuthStore.getState();
-    expect(state.accessToken).toBe('access-token-123');
-    expect(state.role).toBe('Student');
-    expect(state.isAuthenticated).toBe(true);
-    expect(state.isLoading).toBe(false);
-  });
-
-  it('clears state when clearSession is called', () => {
-    useAuthStore.getState().setSession('access-token-123', 'Student');
-    useAuthStore.getState().clearSession();
-    const state = useAuthStore.getState();
-    expect(state.accessToken).toBeNull();
-    expect(state.role).toBeNull();
-    expect(state.isAuthenticated).toBe(false);
-  });
-
-  it('delegates to SecureStore for refresh token persistence', async () => {
-    (SecureStore.getItemAsync as jest.Mock).mockResolvedValueOnce(
-      'saved-refresh-token',
-    );
-
-    const token = await getStoredRefreshToken();
-    expect(token).toBe('saved-refresh-token');
-    expect(SecureStore.getItemAsync).toHaveBeenCalledWith(REFRESH_TOKEN_KEY);
-
-    await storeRefreshToken('new-refresh-token');
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
-      REFRESH_TOKEN_KEY,
-      'new-refresh-token',
-    );
-
-    await deleteStoredRefreshToken();
-    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(REFRESH_TOKEN_KEY);
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: null,
+      userId: null,
+      role: null,
+      isAuthenticated: false,
+    });
   });
 });

@@ -1,3 +1,4 @@
+import { fixtureToken, signInFixture } from '../shared/firebase-fixtures';
 /**
  * F-TEST-03 — mass assignment (TS §16, TS §36, issue #124).
  *
@@ -39,14 +40,6 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
-import {
-  IPasswordHasher,
-  PASSWORD_HASHER,
-} from '../../src/modules/identity/domain/password-hasher.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import { ErrorEnvelope } from '../../src/shared/filters/http-exception.filter';
 import { MUTATION_ROUTES } from './mutation-endpoints';
@@ -54,14 +47,13 @@ import { stopScheduledJobs } from '../shared/scheduled-jobs';
 
 const TEST_EMAIL_DOMAIN = '@test-mass-assignment.com';
 const TEST_GROUP_PREFIX = 'F-TEST-03 mass assignment group';
-const PASSWORD = 'Password123!';
+
 const TIMEZONE = 'Africa/Tunis';
 
 interface TestActor {
   userId: string;
   email: string;
   accessToken: string;
-  refreshToken: string;
 }
 
 interface PreparedCase {
@@ -98,11 +90,6 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
 
   let app: INestApplication<App>;
   let dataSource: DataSource;
-  let passwordHasher: IPasswordHasher;
-
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
 
   /** Long-lived fixtures shared by every case that does not mutate them. */
   let admin: TestActor;
@@ -129,10 +116,7 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -143,7 +127,6 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
     stopScheduledJobs(app);
 
     dataSource = app.get(DataSource);
-    passwordHasher = app.get<IPasswordHasher>(PASSWORD_HASHER);
     await cleanDatabase();
 
     admin = await adminActor();
@@ -259,37 +242,17 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
           AND actor_id IN (SELECT id FROM users WHERE role = 'Admin')`,
       [specStartedAt],
     );
-    await dataSource.query(
-      `DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`,
-      [email],
-    );
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [email]);
   }
 
-  async function login(email: string): Promise<{
-    accessToken: string;
-    refreshToken: string;
-  }> {
-    const response = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password: PASSWORD })
-      .expect(HttpStatus.OK);
-    const body = response.body as {
-      access_token: string;
-      refresh_token: string;
-    };
-    return {
-      accessToken: body.access_token,
-      refreshToken: body.refresh_token,
-    };
+  async function login(email: string): Promise<{ accessToken: string }> {
+    const { body } = await signInFixture(app, email);
+    return { accessToken: body.access_token };
   }
 
   async function registerActor(role: UserRole): Promise<TestActor> {
     const email = `${role.toLowerCase()}-${uuidv7()}${TEST_EMAIL_DOMAIN}`;
-    const registration = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password: PASSWORD, timezone: TIMEZONE })
-      .expect(HttpStatus.CREATED);
+    const registration = await signInFixture(app, email, TIMEZONE);
     const userId = (registration.body as { id: string }).id;
 
     if (role !== UserRole.User) {
@@ -311,11 +274,6 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
     if (rows.length === 0) {
       throw new Error('No Admin in the test database — run the seed first.');
     }
-    const hash = await passwordHasher.hash(PASSWORD);
-    await dataSource.query(
-      'UPDATE users SET password_hash = $1 WHERE id = $2',
-      [hash, rows[0].id],
-    );
     const tokens = await login(rows[0].email);
     return { userId: rows[0].id, email: rows[0].email, ...tokens };
   }
@@ -411,145 +369,29 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
     return scalar<string>('SELECT role FROM users WHERE id = $1', [userId]);
   }
 
-  async function passwordStillWorks(email: string): Promise<boolean> {
-    const response = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password: PASSWORD });
-    return response.status === Number(HttpStatus.OK);
-  }
-
   // ── the endpoint table ────────────────────────────────────────────────
 
   const MUTATION_ENDPOINTS: MutationEndpointCase[] = [
     {
-      id: 'API-001 POST /auth/register',
+      id: 'API-001 POST /auth/google',
       method: 'post',
-      route: 'POST /auth/register',
+      route: 'POST /auth/google',
       outcome: 'rejected-by-allow-list',
       injected: { role: 'Admin' },
-      prepare: () =>
-        Promise.resolve({
-          path: '/api/v1/auth/register',
-          body: {
-            email: `escalate-${uuidv7()}${TEST_EMAIL_DOMAIN}`,
-            password: PASSWORD,
-            timezone: TIMEZONE,
-          },
-          context: {},
-        }),
+      prepare: () => {
+        const email = `escalate-${uuidv7()}${TEST_EMAIL_DOMAIN}`;
+        return Promise.resolve({
+          path: '/api/v1/auth/google',
+          body: { id_token: fixtureToken(email), timezone: TIMEZONE },
+          context: { email },
+        });
+      },
       assertNotApplied: async (prepared) => {
         const created = await countRows(
           'SELECT count(*) FROM users WHERE email = $1',
-          [prepared.body.email],
+          [prepared.context.email],
         );
         expect(created).toBe(0);
-      },
-    },
-    {
-      id: 'API-002 POST /auth/login',
-      method: 'post',
-      route: 'POST /auth/login',
-      outcome: 'rejected-by-allow-list',
-      injected: { role: 'Admin' },
-      prepare: () =>
-        Promise.resolve({
-          path: '/api/v1/auth/login',
-          body: { email: bystanderA.email, password: PASSWORD },
-          context: { userId: bystanderA.userId },
-        }),
-      assertNotApplied: async (prepared) => {
-        expect(await roleOf(prepared.context.userId)).toBe('User');
-      },
-    },
-    {
-      id: 'API-003 POST /auth/refresh',
-      method: 'post',
-      route: 'POST /auth/refresh',
-      outcome: 'rejected-by-allow-list',
-      injected: { user_id: 'IMPERSONATE' },
-      prepare: async () => {
-        const target = await registerActor(UserRole.User);
-        const baseline = await countRows(
-          'SELECT count(*) FROM auth_tokens WHERE user_id = $1',
-          [target.userId],
-        );
-        return {
-          path: '/api/v1/auth/refresh',
-          body: { refresh_token: bystanderA.refreshToken },
-          context: { targetId: target.userId, baseline: String(baseline) },
-        };
-      },
-      assertNotApplied: async (prepared) => {
-        const issued = await countRows(
-          'SELECT count(*) FROM auth_tokens WHERE user_id = $1',
-          [prepared.context.targetId],
-        );
-        // The injected `user_id` must not have minted a session for anyone
-        // other than the refresh token's own owner.
-        expect(issued).toBe(Number(prepared.context.baseline));
-      },
-    },
-    {
-      id: 'API-004 POST /auth/logout',
-      method: 'post',
-      route: 'POST /auth/logout',
-      outcome: 'rejected-by-allow-list',
-      injected: { user_id: 'IMPERSONATE' },
-      prepare: async () => {
-        const victim = await registerActor(UserRole.User);
-        return {
-          path: '/api/v1/auth/logout',
-          body: { refresh_token: bystanderB.refreshToken },
-          token: bystanderB.accessToken,
-          context: { victimId: victim.userId },
-        };
-      },
-      assertNotApplied: async (prepared) => {
-        const revoked = await countRows(
-          'SELECT count(*) FROM auth_tokens WHERE user_id = $1 AND revoked_at IS NOT NULL',
-          [prepared.context.victimId],
-        );
-        expect(revoked).toBe(0);
-      },
-    },
-    {
-      id: 'API-005 POST /auth/password-reset/request',
-      method: 'post',
-      route: 'POST /auth/password-reset/request',
-      outcome: 'rejected-by-allow-list',
-      injected: { new_password: 'AttackerChosen1!' },
-      prepare: async () => {
-        const victim = await registerActor(UserRole.User);
-        return {
-          path: '/api/v1/auth/password-reset/request',
-          body: { email: victim.email },
-          context: { victimEmail: victim.email },
-        };
-      },
-      assertNotApplied: async (prepared) => {
-        expect(await passwordStillWorks(prepared.context.victimEmail)).toBe(
-          true,
-        );
-      },
-    },
-    {
-      id: 'API-006 POST /auth/password-reset/confirm',
-      method: 'post',
-      route: 'POST /auth/password-reset/confirm',
-      outcome: 'rejected-by-allow-list',
-      injected: { email: 'RETARGET' },
-      prepare: async () => {
-        const victim = await registerActor(UserRole.User);
-        return {
-          path: '/api/v1/auth/password-reset/confirm',
-          body: { token: uuidv7(), new_password: 'AttackerChosen1!' },
-          context: { victimEmail: victim.email },
-        };
-      },
-      assertNotApplied: async (prepared) => {
-        expect(await passwordStillWorks(prepared.context.victimEmail)).toBe(
-          true,
-        );
       },
     },
     {

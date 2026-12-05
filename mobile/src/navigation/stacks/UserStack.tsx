@@ -16,11 +16,6 @@ import type { UserDashboardDto } from '@/shared/api/dashboard.client';
 import { useDashboard } from '@/features/dashboard/hooks/useDashboard';
 import { describeDashboardError } from '@/features/dashboard/utils/dashboardCopy';
 import { logoutUser } from '@/shared/api/auth.client';
-import {
-  useAuthStore,
-  getStoredRefreshToken,
-  deleteStoredRefreshToken,
-} from '@/shared/auth/authStore';
 
 /**
  * SCR-05 User Home (Figma 22:2 / 22:48 / 22:92): greeting + one status card,
@@ -48,15 +43,10 @@ export function UserStack() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      const refreshToken = await getStoredRefreshToken();
-      if (refreshToken) {
-        await logoutUser(refreshToken);
-      }
+      await logoutUser();
     } catch {
       // Best effort logout on API failure
     } finally {
-      await deleteStoredRefreshToken();
-      useAuthStore.getState().clearSession();
       setIsLoggingOut(false);
     }
   };

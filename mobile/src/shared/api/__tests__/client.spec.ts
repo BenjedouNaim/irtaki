@@ -1,165 +1,78 @@
-import { apiClient, getBaseUrl, refreshAccessToken } from '../client';
+import { apiClient, getBaseUrl } from '../client';
 import { useAuthStore } from '../../auth/authStore';
-import * as SecureStore from 'expo-secure-store';
+import * as firebase from '../../auth/firebase-session';
 import { ApiError, NetworkError } from '../types';
 
-jest.mock('expo-secure-store', () => ({
-  getItemAsync: jest.fn(),
-  setItemAsync: jest.fn(),
-  deleteItemAsync: jest.fn(),
+jest.mock('../../auth/firebase-session', () => ({
+  getFirebaseToken: jest.fn(),
 }));
 
 describe('ApiClient', () => {
   const originalFetch = global.fetch;
-
   beforeEach(() => {
     useAuthStore.getState().clearSession();
-    jest.clearAllMocks();
+    jest.resetAllMocks();
   });
-
   afterEach(() => {
     global.fetch = originalFetch;
   });
-
-  it('resolves base URL', () => {
-    const url = getBaseUrl();
-    expect(url).toBeDefined();
-    expect(url.endsWith('/')).toBe(false);
-  });
-
-  it('attaches Authorization header when accessToken exists in authStore', async () => {
-    useAuthStore.getState().setSession('valid-jwt-token', 'User');
-
-    const mockFetch = jest.fn().mockResolvedValue({
+  it('resolves base URL', () => expect(getBaseUrl().endsWith('/')).toBe(false));
+  it('attaches the current Firebase ID token', async () => {
+    jest.mocked(firebase.getFirebaseToken).mockResolvedValue('current-token');
+    global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: jest.fn().mockResolvedValue({ id: '123' }),
+      json: async () => ({ id: '123' }),
     });
-    global.fetch = mockFetch;
-
-    const result = await apiClient.get<{ id: string }>('/me');
-
-    expect(result).toEqual({ id: '123' });
-    expect(mockFetch).toHaveBeenCalledWith(
+    expect(await apiClient.get('/me')).toEqual({ id: '123' });
+    expect(global.fetch).toHaveBeenCalledWith(
       expect.stringContaining('/me'),
       expect.objectContaining({
         headers: expect.objectContaining({
-          Authorization: 'Bearer valid-jwt-token',
+          Authorization: 'Bearer current-token',
         }),
       }),
     );
   });
-
-  it('throws ApiError on non-2xx HTTP response', async () => {
+  it('throws ApiError for HTTP errors', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
       status: 422,
-      json: jest.fn().mockResolvedValue({
+      json: async () => ({
         statusCode: 422,
         error: 'VALIDATION_ERROR',
         message: 'بيانات غير صالحة',
-        details: [{ field: 'email', message: 'بريد غير صالح' }],
       }),
     });
-
     await expect(apiClient.post('/join-requests', {})).rejects.toThrow(
       ApiError,
     );
   });
-
-  it('throws NetworkError on fetch exception', async () => {
+  it('throws NetworkError for network failures', async () => {
     global.fetch = jest.fn().mockRejectedValue(new Error('Failed to connect'));
-
     await expect(apiClient.get('/groups')).rejects.toThrow(NetworkError);
   });
-
-  it('attempts silent refresh on 401 response and replays original request on success', async () => {
-    useAuthStore.getState().setSession('expired-token', 'Student');
-    (SecureStore.getItemAsync as jest.Mock).mockResolvedValue(
-      'valid-refresh-token',
-    );
-
-    let callCount = 0;
-    global.fetch = jest.fn().mockImplementation((url: string) => {
-      callCount++;
-      if (url.includes('/auth/refresh')) {
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          json: () =>
-            Promise.resolve({
-              access_token: 'new-refreshed-token',
-              refresh_token: 'new-rotated-refresh-token',
-            }),
-        });
-      }
-
-      if (callCount === 1) {
-        // First attempt gets 401
-        return Promise.resolve({
-          ok: false,
-          status: 401,
-          json: () =>
-            Promise.resolve({
-              statusCode: 401,
-              error: 'TOKEN_EXPIRED',
-              message: 'انتهت الجلسة',
-            }),
-        });
-      }
-
-      // Second attempt (replay) succeeds
-      return Promise.resolve({
+  it('refreshes via Firebase and retries a 401 once', async () => {
+    useAuthStore.getState().setSession('old-token', 'Student', 'local-id');
+    jest
+      .mocked(firebase.getFirebaseToken)
+      .mockResolvedValueOnce('old-token')
+      .mockResolvedValueOnce('new-token');
+    const fetch = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 401 })
+      .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: () => Promise.resolve({ success: true }),
+        json: async () => ({ success: true }),
       });
-    });
-
-    const result = await apiClient.get<{ success: boolean }>('/me/dashboard');
-
-    expect(result).toEqual({ success: true });
-    expect(useAuthStore.getState().accessToken).toBe('new-refreshed-token');
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
-      'irtaki_refresh_token',
-      'new-rotated-refresh-token',
+    global.fetch = fetch;
+    expect(await apiClient.get('/me/dashboard')).toEqual({ success: true });
+    expect(firebase.getFirebaseToken).toHaveBeenCalledWith(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][1].headers.Authorization).toBe(
+      'Bearer new-token',
     );
-  });
-
-  it('clears session on refresh failure (401)', async () => {
-    useAuthStore.getState().setSession('expired-token', 'Student');
-    (SecureStore.getItemAsync as jest.Mock).mockResolvedValue(
-      'invalid-refresh-token',
-    );
-
-    global.fetch = jest.fn().mockImplementation((url: string) => {
-      if (url.includes('/auth/refresh')) {
-        return Promise.resolve({
-          ok: false,
-          status: 401,
-          json: () =>
-            Promise.resolve({
-              statusCode: 401,
-              error: 'INVALID_TOKEN',
-              message: 'جلسة ملغاة',
-            }),
-        });
-      }
-      return Promise.resolve({
-        ok: false,
-        status: 401,
-        json: () =>
-          Promise.resolve({
-            statusCode: 401,
-            error: 'UNAUTHORIZED',
-            message: 'غير مصرح',
-          }),
-      });
-    });
-
-    const refreshResult = await refreshAccessToken();
-    expect(refreshResult).toBeNull();
-    expect(useAuthStore.getState().isAuthenticated).toBe(false);
-    expect(SecureStore.deleteItemAsync).toHaveBeenCalled();
+    expect(useAuthStore.getState().accessToken).toBe('new-token');
   });
 });

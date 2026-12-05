@@ -108,7 +108,6 @@ const POSTGRES_SIGNATURES: LeakSignature[] = [
  */
 const TABLE_NAMES = [
   'audit_entries',
-  'auth_tokens',
   'coverage_intervals',
   'daily_reports',
   'device_tokens',

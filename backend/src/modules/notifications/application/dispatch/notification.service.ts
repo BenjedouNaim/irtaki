@@ -83,7 +83,7 @@ export interface DispatchResult {
  *
  * It never throws (BR-60, ADR-032, AGENTS §8 "notification degradation"):
  * every failure — transport, provider, even the log write — is caught and
- * reported as an outcome, so an FCM or Mailgun outage can never surface on
+ * reported as an outcome, so an FCM outage can never surface on
  * the request that triggered the event. Callers are listeners and scheduler
  * ticks; neither has a caller to propagate to.
  */

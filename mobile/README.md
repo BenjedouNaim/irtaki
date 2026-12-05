@@ -14,7 +14,7 @@ directly at `https://irtaki.chrigui.dev/privacy`, without requiring sign-in.
 The account-deletion instructions are at `/privacy#delete-account`.
 Redeploy the web container after changing the page or Nginx configuration.
 
-## Firebase setup
+## Firebase setup (Google Sign-In and FCM)
 
 1. Add Firebase to your existing Google Cloud project if needed.
 2. In Firebase Project settings → Your apps, register an **Android app** using
@@ -24,12 +24,25 @@ Redeploy the web container after changing the page or Nginx configuration.
 4. In Firebase Project settings → Cloud Messaging, upload your Apple APNs
    authentication key for iOS. Configure the corresponding app identifier and
    Push Notifications capability in your Apple Developer account/Xcode signing.
-5. On the machine that builds the native app, supply the settings documented in
+5. Enable the Google provider under Firebase Authentication → Sign-in method.
+   Keep Email/Password disabled. Use standard Firebase Authentication.
+6. Under Project settings → Your apps → Android, register signing certificate
+   SHA-1 and SHA-256 fingerprints for the local debug key, any locally installed
+   release build, and the Google Play **app-signing** key (from Play Console →
+   Setup/App integrity). The upload key is not the Play app-signing key.
+   Local debug builds use the developer-specific `~/.android/debug.keystore`
+   (not the Expo template’s shared key).
+7. Download the refreshed `google-services.json` after enabling Google and
+   adding fingerprints. For iOS development, download the refreshed plist with
+   its OAuth client and reversed client ID. Copy the **Web client ID** from
+   Authentication → Sign-in method → Google → Web SDK configuration.
+8. On the machine that builds the native app, supply the settings documented in
    `.env.example`:
 
 | Variable | Value |
 | --- | --- |
 | `EXPO_PUBLIC_API_BASE_URL` | Reachable backend API URL, including `/api/v1` |
+| `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | Public OAuth web client ID from Firebase |
 | `ANDROID_APPLICATION_ID` | Exact package name registered in Firebase |
 | `IOS_BUNDLE_IDENTIFIER` | Exact bundle identifier registered in Firebase/Apple |
 | `FIREBASE_ANDROID_CONFIG` | Path to `google-services.json` |
@@ -45,6 +58,10 @@ or Apple private key in the mobile environment or application bundle.
 The backend's service-account JSON is configured separately using
 [`backend/.env.example`](../backend/.env.example). Firebase config files for the
 mobile apps are different from the private service-account key.
+
+Only the native Android app is the current sign-in/distribution target. The
+web preview does not perform real sign-in; the iOS App Store policy must be
+reviewed before distributing a Google-only iOS app.
 
 ## Local builds without EAS
 

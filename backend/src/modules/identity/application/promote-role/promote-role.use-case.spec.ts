@@ -21,7 +21,7 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
     return new User({
       id: TARGET_ID,
       email: 'target@example.com',
-      passwordHash: 'hash123',
+      firebaseUid: 'hash123',
       timezone: 'Africa/Tunis',
       role,
       fullName: 'أحمد بن علي',
@@ -30,7 +30,8 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
 
   beforeEach(() => {
     userRepository = {
-      findByEmail: jest.fn(),
+      findByFirebaseUid: jest.fn(),
+      create: jest.fn(),
       findById: jest.fn(),
       findPageByRole: jest.fn(),
       countByRole: jest.fn(),
@@ -69,7 +70,7 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
     const user = new User({
       id: TARGET_ID,
       email: 'target@example.com',
-      passwordHash: 'hash123',
+      firebaseUid: 'hash123',
       timezone: 'Africa/Tunis',
       role: UserRole.User,
     });

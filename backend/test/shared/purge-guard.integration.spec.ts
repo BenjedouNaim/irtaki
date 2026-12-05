@@ -95,8 +95,8 @@ describe('Purge helpers refuse a non-test database (ISS #141, ISS #145)', () => 
     // reference a real user rather than an invented uuid.
     actorId = uuidv7();
     await dataSource.query(
-      `INSERT INTO users (id, email, password_hash, role, full_name, timezone)
-       VALUES ($1, $2, 'not-a-real-hash', 'User', 'Purge guard fixture', 'Africa/Tunis')`,
+      `INSERT INTO users (id, email, firebase_uid, role, full_name, timezone)
+       VALUES ($1, $2, ('fixture:' || $2::varchar), 'User', 'Purge guard fixture', 'Africa/Tunis')`,
       [actorId, `fixture-${actorId}${testEmailDomain}`],
     );
   });

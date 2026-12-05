@@ -6,7 +6,7 @@ export const USER_REPOSITORY = Symbol('USER_REPOSITORY');
 
 /**
  * One row of the user directory (API-053). Deliberately not the `User`
- * entity: a list read needs neither the password hash nor the rest of the
+ * entity: a list read needs neither the Firebase identity nor the rest of the
  * account state, and `createdAt` travels as the projected sort-key string
  * (ISO-8601 UTC, microsecond precision) rather than a `Date`, because the
  * keyset cursor must compare exactly what the database ordered by.
@@ -46,7 +46,7 @@ export interface UserDirectoryPage {
 export type UserRoleCounts = Partial<Record<UserRole, number>>;
 
 export interface IUserRepository {
-  findByEmail(email: string): Promise<User | null>;
+  findByFirebaseUid(firebaseUid: string): Promise<User | null>;
   findById(id: string): Promise<User | null>;
   /**
    * API-053 — one page of the user directory, `created_at DESC` (APIS §9.4),
@@ -63,6 +63,7 @@ export interface IUserRepository {
    */
   countByRole(): Promise<UserRoleCounts>;
   save(user: User): Promise<User>;
+  create(user: User): Promise<User>;
   promoteToStudent(
     userId: string,
     fullName: string,

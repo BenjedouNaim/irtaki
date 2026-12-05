@@ -1,3 +1,4 @@
+import { signInFixture } from '../shared/firebase-fixtures';
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -8,14 +9,6 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
-import {
-  IPasswordHasher,
-  PASSWORD_HASHER,
-} from '../../src/modules/identity/domain/password-hasher.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import { WeeklyReportFinalisedEvent } from '../../src/modules/reports/domain/events/weekly-report-finalised.event';
 import { WEEKLY_REPORT_FINALIZATION_CRON } from '../../src/modules/reports/infrastructure/jobs/weekly-report-finalization.job';
@@ -79,9 +72,6 @@ describe('POST /weekly-reports/{id}/confirm (F-WR-02 / API-034 Integration)', ()
 
   const testEmailDomain = '@test-confirm-weekly-report.com';
   const testGroupPrefix = 'F-WR-02 test group';
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
 
   const today = todayIn(STUDENT_TIMEZONE);
   const todayIsoDay = isoDay(today);
@@ -90,10 +80,7 @@ describe('POST /weekly-reports/{id}/confirm (F-WR-02 / API-034 Integration)', ()
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -152,10 +139,6 @@ describe('POST /weekly-reports/{id}/confirm (F-WR-02 / API-034 Integration)', ()
       'DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)',
       [`%${testEmailDomain}`],
     );
-    await dataSource.query(
-      'DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)',
-      [`%${testEmailDomain}`],
-    );
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [
       `%${testEmailDomain}`,
     ]);
@@ -165,8 +148,6 @@ describe('POST /weekly-reports/{id}/confirm (F-WR-02 / API-034 Integration)', ()
     role: UserRole,
     timezone: string = STUDENT_TIMEZONE,
   ): Promise<TestActor> {
-    const password = 'Password123!';
-
     if (role === UserRole.Admin) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
@@ -175,41 +156,26 @@ describe('POST /weekly-reports/{id}/confirm (F-WR-02 / API-034 Integration)', ()
       if (existingAdmins.length > 0) {
         const adminId = existingAdmins[0].id;
         const adminEmail = existingAdmins[0].email;
-        const passwordHasher = app.get<IPasswordHasher>(PASSWORD_HASHER);
-        const hash = await passwordHasher.hash(password);
-        await dataSource.query(
-          'UPDATE users SET password_hash = $1 WHERE id = $2',
-          [hash, adminId],
-        );
-        const loginRes = await request(app.getHttpServer())
-          .post('/api/v1/auth/login')
-          .send({ email: adminEmail, password })
-          .expect(HttpStatus.OK);
+        const loginRes = await signInFixture(app, adminEmail);
         return {
-          accessToken: loginRes.body.access_token as string,
+          accessToken: loginRes.body.access_token,
           userId: adminId,
         };
       }
     }
 
     const email = `${role.toLowerCase()}-${uuidv7()}${testEmailDomain}`;
-    const registration = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password, timezone })
-      .expect(HttpStatus.CREATED);
+    const registration = await signInFixture(app, email, timezone);
 
-    const userId = registration.body.id as string;
+    const userId = registration.body.id;
     await dataSource.query(
       'UPDATE users SET role = $1, full_name = $2, gender = $3 WHERE id = $4',
       [role, `${role} test user`, 'Male', userId],
     );
 
-    const login = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password })
-      .expect(HttpStatus.OK);
+    const login = await signInFixture(app, email);
 
-    return { accessToken: login.body.access_token as string, userId };
+    return { accessToken: login.body.access_token, userId };
   }
 
   async function createGroup(recitationDay: number): Promise<string> {

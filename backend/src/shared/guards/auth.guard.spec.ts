@@ -1,126 +1,88 @@
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { AuthGuard } from './auth.guard';
-import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import type { IFirebaseIdentity } from '../../modules/identity/domain/firebase-identity.interface';
+import type { IUserRepository } from '../../modules/identity/domain/user.repository.interface';
+import { User } from '../../modules/identity/domain/user.entity';
+import { UserRole } from '../../modules/identity/domain/user-role.enum';
 
-describe('AuthGuard', () => {
-  let guard: AuthGuard;
-  let reflector: Reflector;
-  let jwtService: JwtService;
-  let configService: ConfigService;
+describe('AuthGuard (Firebase)', () => {
+  const reflector = new Reflector();
+  const identity = { verify: jest.fn() } satisfies IFirebaseIdentity;
+  const findByFirebaseUid = jest.fn();
+  const users = { findByFirebaseUid } as unknown as IUserRepository;
+  const guard = new AuthGuard(reflector, identity, users);
 
-  const testHandler = () => {};
-  class TestController {}
-
-  const createMockContext = (
-    authHeader?: string,
-    reqTarget: Record<string, unknown> = {},
-  ): { context: ExecutionContext; req: Record<string, unknown> } => {
-    const req = {
-      headers: {
-        authorization: authHeader,
-      },
-      ...reqTarget,
+  const context = (authorization?: string) => {
+    const req = { headers: { authorization }, user: undefined };
+    return {
+      req,
+      ctx: {
+        switchToHttp: () => ({ getRequest: () => req }),
+        getHandler: jest.fn(),
+        getClass: jest.fn(),
+      } as unknown as ExecutionContext,
     };
-
-    const context = {
-      switchToHttp: () => ({
-        getRequest: () => req,
-      }),
-      getHandler: () => testHandler,
-      getClass: () => TestController,
-    } as unknown as ExecutionContext;
-
-    return { context, req };
   };
 
   beforeEach(() => {
-    reflector = new Reflector();
-    jwtService = new JwtService({});
-    configService = new ConfigService({
-      JWT_ACCESS_SECRET: 'test-jwt-secret-key-min-32-chars-long',
-    });
-    guard = new AuthGuard(reflector, jwtService, configService);
-  });
-
-  it('should bypass authentication when route is marked as @Public()', async () => {
-    const reflectorSpy = jest
-      .spyOn(reflector, 'getAllAndOverride')
-      .mockReturnValue(true);
-    const { context, req } = createMockContext(undefined);
-
-    const result = await guard.canActivate(context);
-
-    expect(result).toBe(true);
-    expect(reflectorSpy).toHaveBeenCalledWith(IS_PUBLIC_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    expect(req.user).toBeUndefined();
-  });
-
-  it('should extract role, id (from sub), and email claims properly when token is valid', async () => {
+    jest.resetAllMocks();
     jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
-    const jwtSpy = jest.spyOn(jwtService, 'verifyAsync').mockResolvedValue({
-      sub: 'usr_01JTEST1234567890ABCDEFGH',
-      email: 'student@irtaki.tn',
-      role: 'Student',
+  });
+
+  it('allows explicitly public routes without a token', async () => {
+    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(true);
+    expect(await guard.canActivate(context().ctx)).toBe(true);
+    expect(identity.verify).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, '', 'Bearer ', 'Basic abc', 'Bearer token extra'])(
+    'rejects missing or malformed authorization %s',
+    async (header) => {
+      await expect(
+        guard.canActivate(context(header).ctx),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    },
+  );
+
+  it('rejects invalid tokens', async () => {
+    identity.verify.mockRejectedValue(new UnauthorizedException());
+    await expect(
+      guard.canActivate(context('Bearer invalid').ctx),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(findByFirebaseUid).not.toHaveBeenCalled();
+  });
+
+  it('rejects verified identities not registered in Irtaki', async () => {
+    identity.verify.mockResolvedValue({
+      uid: 'google-uid',
+      email: 'user@gmail.com',
     });
+    findByFirebaseUid.mockResolvedValue(null);
+    await expect(
+      guard.canActivate(context('Bearer verified').ctx),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
 
-    const { context, req } = createMockContext('Bearer valid-access-token');
-
-    const result = await guard.canActivate(context);
-
-    expect(result).toBe(true);
-    expect(jwtSpy).toHaveBeenCalledWith('valid-access-token', {
-      secret: 'test-jwt-secret-key-min-32-chars-long',
+  it('uses the local user ID and current role, not the provider token claims', async () => {
+    identity.verify.mockResolvedValue({
+      uid: 'google-uid',
+      email: 'user@gmail.com',
+      role: 'Admin',
     });
+    const user = new User({
+      firebaseUid: 'google-uid',
+      email: 'user@gmail.com',
+      role: UserRole.Student,
+      timezone: 'Africa/Tunis',
+    });
+    findByFirebaseUid.mockResolvedValue(user);
+    const { req, ctx } = context('Bearer verified');
+    expect(await guard.canActivate(ctx)).toBe(true);
     expect(req.user).toEqual({
-      id: 'usr_01JTEST1234567890ABCDEFGH',
-      email: 'student@irtaki.tn',
+      id: user.id,
+      email: user.email,
       role: 'Student',
     });
-  });
-
-  it('should throw UnauthorizedException when Authorization header is missing', async () => {
-    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
-    const { context } = createMockContext(undefined);
-
-    await expect(guard.canActivate(context)).rejects.toThrow(
-      UnauthorizedException,
-    );
-  });
-
-  it('should throw UnauthorizedException when Authorization header does not start with Bearer', async () => {
-    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
-    const { context } = createMockContext('Basic dXNlcjpwYXNz');
-
-    await expect(guard.canActivate(context)).rejects.toThrow(
-      UnauthorizedException,
-    );
-  });
-
-  it('should throw UnauthorizedException when Bearer token is empty', async () => {
-    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
-    const { context } = createMockContext('Bearer ');
-
-    await expect(guard.canActivate(context)).rejects.toThrow(
-      UnauthorizedException,
-    );
-  });
-
-  it('should throw UnauthorizedException when jwt verification fails (expired or invalid)', async () => {
-    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
-    jest
-      .spyOn(jwtService, 'verifyAsync')
-      .mockRejectedValue(new Error('jwt expired'));
-
-    const { context } = createMockContext('Bearer expired-token');
-
-    await expect(guard.canActivate(context)).rejects.toThrow(
-      UnauthorizedException,
-    );
   });
 });

@@ -18,12 +18,7 @@ import { join } from 'path';
  * (`DELETE /groups/{id}`, `DELETE /devices/{id}`, `DELETE /memberships/{id}`).
  */
 export const MUTATION_ROUTES: readonly string[] = [
-  'POST /auth/register',
-  'POST /auth/login',
-  'POST /auth/refresh',
-  'POST /auth/logout',
-  'POST /auth/password-reset/request',
-  'POST /auth/password-reset/confirm',
+  'POST /auth/google',
   'PATCH /me',
   'PATCH /users/:id/role',
   'POST /join-requests',

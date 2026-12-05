@@ -11,7 +11,8 @@ describe('UpdateProfileUseCase', () => {
 
   beforeEach(() => {
     mockUserRepository = {
-      findByEmail: jest.fn(),
+      findByFirebaseUid: jest.fn(),
+      create: jest.fn(),
       findById: jest.fn(),
       findPageByRole: jest.fn(),
       countByRole: jest.fn(),
@@ -28,7 +29,7 @@ describe('UpdateProfileUseCase', () => {
     const user = new User({
       id: '01912345-6789-7000-8000-000000000001',
       email: 'teacher@example.com',
-      passwordHash: '$argon2id$somehash',
+      firebaseUid: '$argon2id$somehash',
       role: UserRole.Teacher,
       fullName: 'الأستاذ خالد',
       gender: 'Male',
@@ -50,7 +51,7 @@ describe('UpdateProfileUseCase', () => {
     const user = new User({
       id: '01912345-6789-7000-8000-000000000001',
       email: 'teacher@example.com',
-      passwordHash: '$argon2id$somehash',
+      firebaseUid: '$argon2id$somehash',
       role: UserRole.Teacher,
       timezone: 'Africa/Tunis',
     });
@@ -74,7 +75,7 @@ describe('UpdateProfileUseCase', () => {
     const user = new User({
       id: '01912345-6789-7000-8000-000000000001',
       email: 'admin@example.com',
-      passwordHash: '$argon2id$somehash',
+      firebaseUid: '$argon2id$somehash',
       role: UserRole.Admin,
       timezone: 'Africa/Tunis',
     });

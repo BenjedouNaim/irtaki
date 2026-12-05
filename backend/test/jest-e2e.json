@@ -4,7 +4,7 @@
   "testEnvironment": "node",
   "testRegex": ".(e2e-spec|integration\\.spec)\\.ts$",
   "setupFiles": ["<rootDir>/shared/relaxed-rate-limits.setup.ts"],
-  "setupFilesAfterEnv": ["<rootDir>/shared/no-internal-leakage.setup.ts"],
+  "setupFilesAfterEnv": ["<rootDir>/shared/firebase-identity.setup.ts", "<rootDir>/shared/no-internal-leakage.setup.ts"],
   "transform": {
     "^.+\\.(t|j)s$": "ts-jest"
   },

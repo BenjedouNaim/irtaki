@@ -1,19 +1,10 @@
+import { signInFixture } from '../shared/firebase-fixtures';
 import { HttpStatus, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
-import {
-  MAILER,
-  IMailer,
-} from '../../src/modules/identity/domain/mailer.interface';
-import {
-  PASSWORD_HASHER,
-  IPasswordHasher,
-} from '../../src/modules/identity/domain/password-hasher.interface';
-import { RegisterResponseDto } from '../../src/modules/identity/application/register/register-response.dto';
-import { LoginResponseDto } from '../../src/modules/identity/application/login/login-response.dto';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import { PromoteRoleResponseDto } from '../../src/modules/identity/application/promote-role/promote-role-response.dto';
 import {
@@ -35,17 +26,10 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
   let dataSource: DataSource;
   let sequence = 0;
 
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
-
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(
@@ -83,10 +67,6 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
       'DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)',
       [pattern],
     );
-    await dataSource.query(
-      'DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)',
-      [pattern],
-    );
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [pattern]);
   }
 
@@ -95,7 +75,6 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
     role: UserRole = UserRole.User,
     fullName: string | null = null,
   ): Promise<{ accessToken: string; userId: string; email: string }> {
-    const password = 'Password123!';
     const email = `${prefix}-${++sequence}${EMAIL_SUFFIX}`;
 
     if (role === UserRole.Admin) {
@@ -107,19 +86,10 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
       if (existingAdmins.length > 0) {
         const adminId = existingAdmins[0].id;
         const adminEmail = existingAdmins[0].email;
-        const passwordHasher = app.get<IPasswordHasher>(PASSWORD_HASHER);
-        const hash = await passwordHasher.hash(password);
-        await dataSource.query(
-          'UPDATE users SET password_hash = $1 WHERE id = $2',
-          [hash, adminId],
-        );
 
-        const loginRes = await request(app.getHttpServer())
-          .post('/api/v1/auth/login')
-          .send({ email: adminEmail, password })
-          .expect(HttpStatus.OK);
+        const loginRes = await signInFixture(app, adminEmail);
 
-        const loginBody = loginRes.body as LoginResponseDto;
+        const loginBody = loginRes.body;
         return {
           accessToken: loginBody.access_token,
           userId: adminId,
@@ -128,12 +98,9 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
       }
     }
 
-    const regRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password, timezone: 'Africa/Tunis' })
-      .expect(HttpStatus.CREATED);
+    const regRes = await signInFixture(app, email, 'Africa/Tunis');
 
-    const userId = (regRes.body as RegisterResponseDto).id;
+    const userId = regRes.body.id;
 
     if (role !== UserRole.User || fullName !== null) {
       await dataSource.query(
@@ -142,13 +109,10 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
       );
     }
 
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password })
-      .expect(HttpStatus.OK);
+    const loginRes = await signInFixture(app, email);
 
     return {
-      accessToken: (loginRes.body as LoginResponseDto).access_token,
+      accessToken: loginRes.body.access_token,
       userId,
       email,
     };

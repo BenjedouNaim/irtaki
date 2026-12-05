@@ -1,17 +1,13 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-import { HttpStatus, INestApplication } from '@nestjs/common';
+import { signInFixture } from '../shared/firebase-fixtures';
+
+import { INestApplication } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test, TestingModule } from '@nestjs/testing';
-import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import { WeeklyReportFinalizationService } from '../../src/modules/reports/application/finalise-weekly-reports/weekly-report-finalization.service';
 import { WeeklyReportFinalisedEvent } from '../../src/modules/reports/domain/events/weekly-report-finalised.event';
@@ -51,9 +47,6 @@ describe('WeeklyReportFinalizationService / Job (F-WR-02, DS-02, FR-WR-06 Integr
 
   const testEmailDomain = '@test-weekly-finalization.com';
   const testGroupPrefix = 'F-WR-02 job test group';
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
 
   // The fixture week: recitation day Friday 2026-09-04. Instants below are
   // chosen around student-local midnight of that day.
@@ -67,10 +60,7 @@ describe('WeeklyReportFinalizationService / Job (F-WR-02, DS-02, FR-WR-06 Integr
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -129,10 +119,6 @@ describe('WeeklyReportFinalizationService / Job (F-WR-02, DS-02, FR-WR-06 Integr
       'DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)',
       [`%${testEmailDomain}`],
     );
-    await dataSource.query(
-      'DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)',
-      [`%${testEmailDomain}`],
-    );
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [
       `%${testEmailDomain}`,
     ]);
@@ -143,11 +129,8 @@ describe('WeeklyReportFinalizationService / Job (F-WR-02, DS-02, FR-WR-06 Integr
     timezone: string,
   ): Promise<string> {
     const email = `${role.toLowerCase()}-${uuidv7()}${testEmailDomain}`;
-    const registration = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password: 'Password123!', timezone })
-      .expect(HttpStatus.CREATED);
-    const userId = registration.body.id as string;
+    const registration = await signInFixture(app, email, timezone);
+    const userId = registration.body.id;
     await dataSource.query(
       'UPDATE users SET role = $1, full_name = $2, gender = $3 WHERE id = $4',
       [role, `${role} test user`, 'Male', userId],
