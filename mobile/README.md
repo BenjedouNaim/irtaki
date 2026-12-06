@@ -135,6 +135,11 @@ is `true`. PRs, tags, obsolete main revisions, and non-mobile-only pushes do not
 publish. The existing web and backend image workflows are unchanged. The CLI is
 pinned to the server version (3.2.8); upgrade the two together.
 
+Set the GitHub repository variables `EXPO_PUBLIC_API_BASE_URL` and
+`EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` to the same production API URL and Firebase
+Google Web OAuth client ID used by the native release build. Both are public
+client configuration; the OTA workflow refuses to publish if either is missing.
+
 `expo.version` is also the compatibility boundary: JS and ordinary assets can
 change without bumping it. CI conservatively treats changes to `app.json`,
 `app.config.js`, package/lock files, native build/config inputs, signing certs,
