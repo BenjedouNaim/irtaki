@@ -21,6 +21,8 @@ export const MUTATION_ROUTES: readonly string[] = [
   'POST /auth/google',
   'POST /onboarding',
   'POST /onboarding/check-phone',
+  'POST /onboarding/memorization-preview',
+  'PATCH /me/activities',
   'PATCH /me',
   'PATCH /users/:id/role',
   'POST /join-requests',

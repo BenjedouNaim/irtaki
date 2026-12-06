@@ -7,6 +7,7 @@ export interface MemorizationRange {
 
 export interface CompleteOnboardingRequest {
   existing_student: boolean;
+  memorization_direction: 'forward' | 'reverse';
   phone_number: string;
   first_name: string;
   last_name: string;
@@ -31,4 +32,14 @@ export function checkOnboardingPhone(phone_number: string) {
 
 export function completeOnboarding(data: CompleteOnboardingRequest) {
   return apiClient.post<{ role: 'User' | 'Student' }>('/onboarding', data);
+}
+
+export function previewMemorization(
+  old_coverage: MemorizationRange[],
+  program_coverage: MemorizationRange[],
+) {
+  return apiClient.post<{
+    forward: MemorizationRange | null;
+    reverse: MemorizationRange | null;
+  }>('/onboarding/memorization-preview', { old_coverage, program_coverage });
 }

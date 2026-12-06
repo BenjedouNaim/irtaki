@@ -70,10 +70,12 @@ export function OnboardingLayout({
   progress,
   onBack,
   children,
+  scrollable = true,
 }: {
   progress: number;
   onBack?: () => void;
   children: React.ReactNode;
+  scrollable?: boolean;
 }) {
   return (
     <KeyboardAvoidingView
@@ -81,19 +83,23 @@ export function OnboardingLayout({
       behavior={process.env.EXPO_OS === 'ios' ? 'padding' : undefined}
     >
       <OnboardingHeader progress={progress} onBack={onBack} />
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: 12,
-          paddingBottom: 20,
-          gap: 20,
-        }}
-      >
-        {children}
-      </ScrollView>
+      {scrollable ? (
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            paddingHorizontal: 20,
+            paddingTop: 12,
+            paddingBottom: 20,
+            gap: 20,
+          }}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        <View className="flex-1 px-5">{children}</View>
+      )}
     </KeyboardAvoidingView>
   );
 }

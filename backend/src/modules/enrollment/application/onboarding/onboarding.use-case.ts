@@ -22,7 +22,14 @@ import { OnboardingRepository } from '../../infrastructure/onboarding.repository
 import {
   CompleteOnboardingDto,
   CompleteOnboardingResponseDto,
+  PreviewMemorizationDto,
 } from './onboarding.dto';
+
+import {
+  suggestMemorization,
+  type OrdinalRange,
+} from '../../../progress/domain/student-activity-plan';
+import { AyahPosition } from '../../../progress/domain/ayah-position';
 
 @Injectable()
 export class OnboardingUseCase {
@@ -63,7 +70,7 @@ export class OnboardingUseCase {
       if (error instanceof OnboardingValidationError)
         throw this.validation(error.message);
       if (error instanceof InvalidCoverageIntervalError)
-        throw this.validation('نطاق الآيات غير صالح');
+        throw this.validation('مقطع الآيات غير صالح');
       throw error;
     }
     const ranges = hizbs.map((h) =>
@@ -72,6 +79,38 @@ export class OnboardingUseCase {
     return {
       role: await this.registrations.complete(userId, registration, ranges),
     };
+  }
+
+  async preview(dto: PreviewMemorizationDto) {
+    const surahs = await this.surahs.findAll();
+    try {
+      const ranges = (
+        input: PreviewMemorizationDto['old_coverage'],
+      ): OrdinalRange[] =>
+        input.map((r) => {
+          const range = AyahRange.fromSurahAyah(r.from, r.to, surahs);
+          return [range.startOrdinal, range.endOrdinal];
+        });
+      const old = ranges(dto.old_coverage),
+        program = ranges(dto.program_coverage);
+      if (old.some((o) => program.some((p) => o[0] <= p[1] && p[0] <= o[1])))
+        throw this.validation('يتداخل المقطع مع المحفوظ القديم');
+      const position = (ordinal: number) => {
+        const p = AyahPosition.fromOrdinal(ordinal, surahs);
+        return { surah: p.surah, ayah: p.ayah };
+      };
+      const preview = (direction: 'forward' | 'reverse') => {
+        const result = suggestMemorization(old, program, [], surahs, direction);
+        return result
+          ? { from: position(result.start), to: position(result.end) }
+          : null;
+      };
+      return { forward: preview('forward'), reverse: preview('reverse') };
+    } catch (error) {
+      if (error instanceof InvalidCoverageIntervalError)
+        throw this.validation('مقطع الآيات غير صالح');
+      throw error;
+    }
   }
 
   private validation(message: string) {

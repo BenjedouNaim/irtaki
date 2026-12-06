@@ -19,6 +19,7 @@ import { OnboardingUseCase } from '../application/onboarding/onboarding.use-case
 import {
   CheckOnboardingPhoneDto,
   CompleteOnboardingDto,
+  PreviewMemorizationDto,
 } from '../application/onboarding/onboarding.dto';
 
 @Controller('onboarding')
@@ -36,6 +37,12 @@ export class OnboardingController {
   @HttpCode(HttpStatus.OK)
   checkPhone(@Body() dto: CheckOnboardingPhoneDto) {
     return this.onboarding.checkPhone(dto.phone_number);
+  }
+
+  @Post('memorization-preview')
+  @HttpCode(HttpStatus.OK)
+  preview(@Body() dto: PreviewMemorizationDto) {
+    return this.onboarding.preview(dto);
   }
 
   @Post()

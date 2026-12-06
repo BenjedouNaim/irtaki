@@ -13,7 +13,7 @@ import type { AyahPosition, AyahRange } from '../utils/ayahRange';
 const EMPTY = 'اختر السورة والآية';
 
 /** Hold to repeat, accelerating while pressed. Tap still changes exactly one. */
-function RepeatControl({
+export function RepeatControl({
   delta,
   disabled,
   onStep,
@@ -165,9 +165,9 @@ export function AyahRangePickerSheet({
       title={
         editing
           ? editing === 'from'
-            ? 'بداية النطاق'
-            : 'نهاية النطاق'
-          : 'تحديد نطاق الآيات'
+            ? 'بداية المقطع'
+            : 'نهاية المقطع'
+          : 'تحديد مقطع الآيات'
       }
       onClose={close}
       onDismiss={onCancel}
@@ -343,7 +343,7 @@ export function AyahRangePickerSheet({
               className={`${typography.bodySm} text-right text-fg-error`}
               style={arabicText}
             >
-              يجب أن تكون نهاية النطاق بعد بدايته أو مساوية لها.
+              يجب أن تكون نهاية المقطع بعد بدايته أو مساوية لها.
             </Text>
           )}
           {rangeError && (
@@ -356,7 +356,7 @@ export function AyahRangePickerSheet({
             </Text>
           )}
           <Button
-            label="إضافة النطاق"
+            label="إضافة المقطع"
             disabled={!from || !to || reversed || Boolean(rangeError)}
             onPress={() => {
               if (from && to && !reversed && !rangeError)

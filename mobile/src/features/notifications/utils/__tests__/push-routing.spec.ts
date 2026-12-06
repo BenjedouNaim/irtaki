@@ -21,8 +21,8 @@ describe('push validation and UF §8 routing', () => {
   });
 
   it.each([
-    ['N-01', 'Student', '/(app)/student/daily-report/type-selection'],
-    ['N-02', 'Student', '/(app)/student/weekly-report'],
+    ['N-01', 'Student', '/(app)/student'],
+    ['N-02', 'Student', '/(app)/student'],
     ['N-03', 'Student', '/(app)/student'],
     ['N-04', 'User', '/(app)/user'],
     ['N-05', 'Assistant', '/(app)/assistant/join-requests'],

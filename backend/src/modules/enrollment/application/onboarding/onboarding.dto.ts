@@ -46,6 +46,9 @@ export class CompleteOnboardingDto extends CheckOnboardingPhoneDto {
   @IsBoolean()
   existing_student!: boolean;
 
+  @IsIn(['forward', 'reverse'])
+  memorization_direction!: 'forward' | 'reverse';
+
   @IsString()
   @Length(1, 80)
   first_name!: string;
@@ -90,4 +93,16 @@ export interface OnboardingStatusDto {
 
 export interface CompleteOnboardingResponseDto {
   role: 'User' | 'Student';
+}
+
+export class PreviewMemorizationDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => OnboardingIntervalDto)
+  old_coverage!: OnboardingIntervalDto[];
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => OnboardingIntervalDto)
+  program_coverage!: OnboardingIntervalDto[];
 }

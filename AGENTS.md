@@ -110,6 +110,52 @@ The new `/onboarding` status, phone-check and completion contracts supersede the
 old user-facing registration/group-application journey; spec reconciliation is
 separate and the existing documents under `docs/` remain untouched.
 
+## Approved student activity and revision transition (2026-12-06)
+
+Ayoub approved replacing student daily/weekly report submission with three
+independent current-day activities: memorization, recent revision, rotating
+revision. No submission, finalization, overdue reminders/penalties, time
+entry, repetition/tafsir checks, attendance entry or student history is in
+scope. Students can mark/unmark and edit today's memorization endpoint only;
+previous dates are read-only. Recitation day hides memorization but revision
+continues. Teacher activity monitoring and attendance are deferred. Existing
+legacy staff reporting is not redesigned in this task. The student payment
+tab is temporarily a coming-soon screen; existing payment tracking, APIs and
+staff workflows are retained for later use.
+
+Onboarding ends with a required `memorization_direction` (`forward` / `reverse`)
+and both computed next-range previews. Reverse means reverse **surah** order,
+never reverse ayahs within a surah. Suggested daily memorization is close to
+half a page, skips old and already-program memorization, stops before a covered
+ayah or surah boundary. Only its endpoint is editable. New coverage contributes
+to revision beginning tomorrow. Current membership coverage is projected
+atomically from the onboarding baseline and recorded completed memorization.
+
+Approved reference: retain Qālūn **العد المدني الأخير (6214 ayahs)**, with
+Tunisian mushaf page boundaries, not King Fahd pagination. Numeric source and
+verification details: `backend/seed/quran/TUNISIAN_PAGINATION.md`.
+Review cycles start immediately on activation, advance every calendar day,
+and follow the center's approved table (program hizbs: ≤4 → 1 day, ≤10 → 2,
+≤20 → 3, ≤30 → 4, ≤45 → 5, >45 → 6). At the beginning of a cycle, take the
+latest roughly ten pages of program memorization by chronology (initially by
+onboarding direction). Recent coverage grows through the cycle with new
+memorization, and the remaining frozen rotating portions are always in Quran
+order, approximately equal pages, preferring a surah boundary within four
+pages. Old memorization is excluded. Revision is all-or-nothing per portion.
+The cycle is computed on demand from dates and activity history; no generated
+report or new scheduled job. Student home combines today's three activities;
+the cycle view is read-only; shared range details and rule-table help use native sheets;
+progress is a read-only 60-hizb grid with separate old/program coverage.
+
+`POST /onboarding/memorization-preview`, `GET /me/activities`, and
+`PATCH /me/activities` are explicitly approved additions. The prior report
+routes and requirements are superseded for activity-model students, and old
+mobile deep links redirect to home; legacy staff/recovery implementation is
+retained pending the future teacher task. Production reset is a separate
+operator action, retaining Quran reference data and the Google Play reviewer
+fixtures; the reviewer direction must be set explicitly before release.
+Specification reconciliation is a separate flagged documentation task.
+
 ## 1. What Irtaki Is
 
 A mobile app for managing **one** Quran memorization center in Tunisia — enrollment, group management, daily/weekly reporting, performance tracking, offline payment tracking. Single-tenant by design (no multi-center support — see §13). Data must legally stay in Tunisia; this is why hosting is self-hosted Tunisian VPS, not a foreign cloud (see §8).

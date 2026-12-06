@@ -11,6 +11,7 @@ import { CoverageSet } from '../../progress/domain/coverage-set';
 
 export interface OnboardingProfile {
   existing_student: boolean;
+  memorization_direction: 'forward' | 'reverse';
   first_name: string;
   last_name: string;
   gender: 'Male' | 'Female';
@@ -47,6 +48,9 @@ export class OnboardingRegistration {
     surahs: readonly SurahOrdinalInfo[],
     now = new Date(),
   ): OnboardingRegistration {
+    if (!['forward', 'reverse'].includes(input.memorization_direction)) {
+      throw new OnboardingValidationError('يرجى تحديد اتجاه الحفظ');
+    }
     const profile = {
       ...input,
       first_name: input.first_name.trim(),

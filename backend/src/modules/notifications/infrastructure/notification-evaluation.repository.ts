@@ -66,7 +66,8 @@ export class NotificationEvaluationRepository implements INotificationEvaluation
          JOIN groups g ON g.id = m.group_id
          JOIN users u ON u.id = m.user_id
         WHERE m.state = 'Active'
-          AND g.lifecycle_state = 'Active'`,
+          AND g.lifecycle_state = 'Active'
+          AND NOT EXISTS (SELECT 1 FROM onboarding_registrations o WHERE o.membership_id=m.id AND o.memorization_direction IS NOT NULL)`,
       [],
     );
     return rows.map((row) => ({
@@ -94,7 +95,8 @@ export class NotificationEvaluationRepository implements INotificationEvaluation
          JOIN groups g ON g.id = m.group_id
          JOIN users u ON u.id = m.user_id
         WHERE m.state = 'Active'
-          AND g.lifecycle_state = 'Active'`,
+          AND g.lifecycle_state = 'Active'
+          AND NOT EXISTS (SELECT 1 FROM onboarding_registrations o WHERE o.membership_id=m.id AND o.memorization_direction IS NOT NULL)`,
       [],
     );
     return rows.map((row) => ({

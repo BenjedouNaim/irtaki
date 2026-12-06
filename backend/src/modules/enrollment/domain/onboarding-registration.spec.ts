@@ -14,6 +14,7 @@ const range = (start: number, end: number) => ({
 });
 const profile: OnboardingProfile = {
   existing_student: true,
+  memorization_direction: 'forward',
   first_name: ' محمد ',
   last_name: 'التونسي',
   gender: 'Male',
