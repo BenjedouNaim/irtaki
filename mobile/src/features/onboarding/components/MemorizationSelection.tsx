@@ -1,6 +1,6 @@
 import { arabicText } from '@/shared/theme/arabicText';
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { StepTitle } from './OnboardingLayout';
 import { ModalSheet } from '@/shared/components/ModalSheet';
 import { Button } from '@/shared/components/Button';
@@ -21,7 +21,7 @@ import { typography } from '@/shared/theme/typography';
 import { useThemeColors } from '@/shared/theme/colors';
 import { rowStart } from '@/shared/theme/rtl';
 
-const OVERLAP = 'يتداخل النطاق مع المحفوظ القديم. يرجى اختيار نطاق آخر.';
+const OVERLAP = 'يتداخل المقطع مع المحفوظ القديم. يرجى اختيار مقطع آخر.';
 const EMPTY: readonly Interval[] = [];
 
 export function MemorizationSelection({
@@ -62,7 +62,7 @@ export function MemorizationSelection({
   const old = excludedCoverage;
   const overlapMessage = program
     ? OVERLAP
-    : 'يتداخل النطاق مع المحفوظ في البرنامج. يرجى اختيار نطاق آخر.';
+    : 'يتداخل المقطع مع المحفوظ في البرنامج. يرجى اختيار مقطع آخر.';
   const sorted = [...hizbs].sort((a, b) => a.hizb_number - b.hizb_number);
   const add = (range: Interval) => {
     if (old.some((r) => intersects(r, range))) {
@@ -115,128 +115,140 @@ export function MemorizationSelection({
       );
     });
   return (
-    <View className="gap-4">
-      <StepTitle
-        title={program ? 'المحفوظ في البرنامج' : 'المحفوظ القديم'}
-        icon="book"
-        subtitle={
-          program
-            ? 'حدّد ما حفظته منذ التحاقك ببرنامج ارتق.'
-            : 'حدّد ما حفظته قبل الالتحاق ببرنامج ارتق.'
-        }
-        onHelp={() => setHelp(true)}
-      />
-      {(warning || error) && (
-        <Banner
-          tone="error"
-          icon="alert"
-          message={warning || error!}
-          testID="memorization-error"
+    <View className="flex-1">
+      <ScrollView
+        testID="memorization-scroll"
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingTop: 12, paddingBottom: 12, gap: 16 }}
+      >
+        <StepTitle
+          title={program ? 'المحفوظ في البرنامج' : 'المحفوظ القديم'}
+          icon="book"
+          subtitle={
+            program
+              ? 'حدّد ما حفظته منذ التحاقك ببرنامج ارتق.'
+              : 'حدّد ما حفظته قبل الالتحاق ببرنامج ارتق.'
+          }
+          onHelp={() => setHelp(true)}
         />
-      )}
-      <View className="gap-1.5" testID="memorization-grid">
-        {rows.map((row, i) => (
-          <View key={i} className={`${rowStart} gap-1.5`}>
-            {row.map((h) => {
-              const bounds = toInterval({ from: h.start, to: h.end }, surahs);
-              const full = fullySelected(value, bounds);
-              const selected = within(value, bounds);
-              const locked = fullySelected(old, bounds);
-              const prior = within(old, bounds);
-              const state = locked
-                ? program
-                  ? 'محفوظ قديم'
-                  : 'محفوظ في البرنامج'
-                : full
-                  ? 'محدد بالكامل'
-                  : selected.length
-                    ? 'محدد جزئياً'
-                    : prior.length
-                      ? program
-                        ? 'محفوظ قديم جزئي'
-                        : 'محفوظ في البرنامج جزئيًا'
-                      : 'غير محدد';
-              const background = locked
-                ? colors.bgMuted
-                : full
-                  ? colors.bgPrimary
-                  : selected.length
-                    ? colors.bgPrimarySubtle
-                    : colors.bgSurface;
-              return (
-                <Pressable
-                  key={h.hizb_number}
-                  testID={`hizb-${h.hizb_number}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={`الحزب ${h.hizb_number}، ${state}`}
-                  accessibilityState={{
-                    disabled: locked || loading,
-                    selected: full || selected.length > 0,
-                  }}
-                  disabled={locked || loading}
-                  hitSlop={2}
-                  onPress={() => toggle(h.hizb_number, bounds)}
-                  className="flex-1 min-h-[44px] rounded-sm overflow-hidden items-center justify-center border"
-                  style={{
-                    direction: 'rtl',
-                    backgroundColor: background,
-                    borderColor: full
-                      ? colors.bgPrimary
-                      : selected.length
-                        ? colors.borderBrand
-                        : colors.borderDefault,
-                  }}
-                >
-                  <Text
-                    className={`${typography.labelLg}`}
+        <View className="gap-1.5" testID="memorization-grid">
+          {rows.map((row, i) => (
+            <View key={i} className={`${rowStart} gap-1.5`}>
+              {row.map((h) => {
+                const bounds = toInterval({ from: h.start, to: h.end }, surahs);
+                const full = fullySelected(value, bounds);
+                const selected = within(value, bounds);
+                const locked = fullySelected(old, bounds);
+                const prior = within(old, bounds);
+                const state = locked
+                  ? program
+                    ? 'محفوظ قديم'
+                    : 'محفوظ في البرنامج'
+                  : full
+                    ? 'محدد بالكامل'
+                    : selected.length
+                      ? 'محدد جزئياً'
+                      : prior.length
+                        ? program
+                          ? 'محفوظ قديم جزئي'
+                          : 'محفوظ في البرنامج جزئيًا'
+                        : 'غير محدد';
+                const background = locked
+                  ? colors.bgMuted
+                  : full
+                    ? colors.bgPrimary
+                    : selected.length
+                      ? colors.bgPrimarySubtle
+                      : colors.bgSurface;
+                return (
+                  <Pressable
+                    key={h.hizb_number}
+                    testID={`hizb-${h.hizb_number}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`الحزب ${h.hizb_number}، ${state}`}
+                    accessibilityState={{
+                      disabled: locked || loading,
+                      selected: full || selected.length > 0,
+                    }}
+                    disabled={locked || loading}
+                    hitSlop={2}
+                    onPress={() => toggle(h.hizb_number, bounds)}
+                    className="flex-1 min-h-[44px] rounded-sm overflow-hidden items-center justify-center border"
                     style={{
-                      color: locked
-                        ? colors.textSecondary
-                        : full
-                          ? colors.textOnPrimary
-                          : colors.textPrimary,
+                      direction: 'rtl',
+                      backgroundColor: background,
+                      borderColor: full
+                        ? colors.bgPrimary
+                        : selected.length
+                          ? colors.borderBrand
+                          : colors.borderDefault,
                     }}
                   >
-                    {h.hizb_number}
-                  </Text>
-                  {!locked &&
-                    !full &&
-                    (prior.length > 0 || selected.length > 0) && (
-                      <View
-                        pointerEvents="none"
-                        style={{
-                          position: 'absolute',
-                          bottom: 0,
-                          left: 0,
-                          right: 0,
-                          height: 6,
-                          direction: 'rtl',
-                          backgroundColor: colors.bgMuted,
-                        }}
-                      >
-                        {renderSegments(prior, bounds, colors.textTertiary)}
-                        {renderSegments(selected, bounds, colors.bgPrimary)}
-                      </View>
-                    )}
-                </Pressable>
-              );
-            })}
-          </View>
-        ))}
+                    <Text
+                      className={`${typography.labelLg}`}
+                      style={{
+                        color: locked
+                          ? colors.textSecondary
+                          : full
+                            ? colors.textOnPrimary
+                            : colors.textPrimary,
+                      }}
+                    >
+                      {h.hizb_number}
+                    </Text>
+                    {!locked &&
+                      !full &&
+                      (prior.length > 0 || selected.length > 0) && (
+                        <View
+                          pointerEvents="none"
+                          style={{
+                            position: 'absolute',
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
+                            height: 6,
+                            direction: 'rtl',
+                            backgroundColor: colors.bgMuted,
+                          }}
+                        >
+                          {renderSegments(prior, bounds, colors.textTertiary)}
+                          {renderSegments(selected, bounds, colors.bgPrimary)}
+                        </View>
+                      )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+      <View
+        className="gap-3 pt-3 pb-5 bg-canvas dark:bg-canvas-dark"
+        testID="memorization-actions"
+      >
+        {(warning || error) && (
+          <Banner
+            tone="error"
+            icon="alert"
+            message={warning || error!}
+            testID="memorization-error"
+          />
+        )}
+        <Button
+          label="+ إضافة مقطع من الآيات"
+          variant="outline"
+          disabled={loading}
+          onPress={() => setRangeOpen(true)}
+          testID="open-ayah-range"
+        />
+        <Button
+          label={final ? 'إتمام التسجيل' : 'متابعة'}
+          onPress={onNext}
+          loading={loading}
+          testID="memorization-next"
+        />
       </View>
-      <Button
-        label="+ إضافة نطاق من الآيات"
-        variant="outline"
-        disabled={loading}
-        onPress={() => setRangeOpen(true)}
-        testID="open-ayah-range"
-      />
-      <Button
-        label={final ? 'إتمام التسجيل' : 'متابعة'}
-        onPress={onNext}
-        loading={loading}
-        testID="memorization-next"
-      />
       <ModalSheet
         visible={showHint || help}
         title="كيف تحدّد محفوظك؟"
@@ -257,7 +269,7 @@ export function MemorizationSelection({
             className={`${typography.bodyLg} text-right text-fg-secondary dark:text-fg-secondary-dark`}
             style={arabicText}
           >
-            للحفظ الجزئي، أضف نطاقًا من الآيات.
+            للحفظ الجزئي، أضف مقطعًا من الآيات.
           </Text>
           {program && (
             <Text

@@ -215,6 +215,7 @@ export class CoverageRepository implements ICoverageRepository {
          FROM memorization_coverage c
          LEFT JOIN coverage_intervals i ON i.coverage_id = c.id
         WHERE c.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM onboarding_registrations o WHERE o.membership_id=c.membership_id AND o.memorization_direction IS NOT NULL)
         GROUP BY c.id`,
       [],
     );

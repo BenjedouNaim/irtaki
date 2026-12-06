@@ -22,6 +22,7 @@ import { useThemeColors } from '@/shared/theme/colors';
 import {
   checkOnboardingPhone,
   completeOnboarding,
+  previewMemorization,
 } from '@/shared/api/onboarding.client';
 import { listSurahs, listHizbBoundaries } from '@/shared/api/quran.client';
 import { ApiError } from '@/shared/api/types';
@@ -149,7 +150,10 @@ export function OnboardingScreen({ onRecorded }: { onRecorded: () => void }) {
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [claimed, setClaimed] = useState(false);
-  const total = existing === false ? 5 : 6;
+  const [direction, setDirection] = useState<'forward' | 'reverse' | null>(
+    null,
+  );
+  const total = existing === false ? 6 : 7;
   const canonicalPhone = phoneForCountry(phoneText, phoneCountry.code);
   const surahs = useQuery({
     queryKey: ['quran', 'surahs'],
@@ -161,6 +165,22 @@ export function OnboardingScreen({ onRecorded }: { onRecorded: () => void }) {
     queryKey: ['quran', 'hizb-boundaries'],
     queryFn: listHizbBoundaries,
     enabled: step >= 5,
+    staleTime: Infinity,
+  });
+  const preview = useQuery({
+    queryKey: [
+      'onboarding',
+      'memorization-preview',
+      oldCoverage,
+      programCoverage,
+      existing,
+    ],
+    queryFn: () =>
+      previewMemorization(
+        toAyahRanges(oldCoverage, surahs.data!),
+        existing ? toAyahRanges(programCoverage, surahs.data!) : [],
+      ),
+    enabled: step === total && Boolean(surahs.data),
     staleTime: Infinity,
   });
   const back = () => {
@@ -220,6 +240,7 @@ export function OnboardingScreen({ onRecorded }: { onRecorded: () => void }) {
       existing === null ||
       !canonicalPhone ||
       !gender ||
+      !direction ||
       !validBirthDate(birth) ||
       !surahs.data
     )
@@ -230,7 +251,7 @@ export function OnboardingScreen({ onRecorded }: { onRecorded: () => void }) {
         oldCoverage.some((old) => intersects(old, range)),
       )
     ) {
-      setError('يتداخل النطاق مع المحفوظ القديم. يرجى اختيار نطاق آخر.');
+      setError('يتداخل المقطع مع المحفوظ القديم. يرجى اختيار مقطع آخر.');
       return;
     }
     inFlight.current = true;
@@ -251,6 +272,7 @@ export function OnboardingScreen({ onRecorded }: { onRecorded: () => void }) {
     try {
       const result = await completeOnboarding({
         existing_student: existing,
+        memorization_direction: direction,
         phone_number: canonicalPhone,
         first_name: firstName.trim(),
         last_name: lastName.trim(),
@@ -295,6 +317,7 @@ export function OnboardingScreen({ onRecorded }: { onRecorded: () => void }) {
   return (
     <OnboardingLayout
       progress={step / total}
+      scrollable={!(step >= 5 && step < total)}
       onBack={step > 1 && !busy ? back : undefined}
     >
       {step === 1 && (
@@ -524,6 +547,7 @@ export function OnboardingScreen({ onRecorded }: { onRecorded: () => void }) {
         </View>
       )}
       {step >= 5 &&
+        step < total &&
         (surahs.isPending || hizbs.isPending ? (
           <SkeletonLoader variant="card" />
         ) : surahs.isError ||
@@ -548,15 +572,109 @@ export function OnboardingScreen({ onRecorded }: { onRecorded: () => void }) {
             hizbs={hizbs.data!}
             showHint={step === 5 && !hintSeen}
             onDismissHint={() => setHintSeen(true)}
-            final={step === total}
+            final={false}
             loading={busy}
             error={error ?? undefined}
             onNext={() => {
-              if (step === total) void finish();
-              else next();
+              setDirection(null);
+              next();
             }}
           />
         ))}
+      {step === total && (
+        <View className="gap-5" testID="onboarding-direction">
+          <StepTitle
+            title="اتجاه الحفظ"
+            icon="book"
+            subtitle="اختر الترتيب الذي تتّبعه في حفظ القرآن."
+          />
+          {preview.isPending ? (
+            <SkeletonLoader variant="card" />
+          ) : preview.isError || !preview.data ? (
+            <Banner
+              message="تعذر تحميل ورد الحفظ القادم"
+              tone="error"
+              onRetry={() => void preview.refetch()}
+            />
+          ) : (
+            (['forward', 'reverse'] as const).map((value) => {
+              const range = preview.data![value];
+              const name = surahs.data?.find(
+                (s) => s.number === range?.from.surah,
+              )?.name_ar;
+              const selected = direction === value;
+              return (
+                <Pressable
+                  key={value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  onPress={() => setDirection(value)}
+                  testID={`direction-${value}`}
+                  className={`rounded-lg border p-4 gap-3 ${selected ? 'bg-primary-subtle dark:bg-primary-subtle-dark border-line-brand' : 'bg-surface dark:bg-surface-dark border-line dark:border-line-dark'}`}
+                >
+                  <View
+                    className={`${rowStart} items-center justify-between gap-2`}
+                  >
+                    <Text
+                      className={`${typography.headingMd} text-fg dark:text-fg-dark`}
+                      style={arabicText}
+                    >
+                      {value === 'forward'
+                        ? 'من البقرة إلى الناس'
+                        : 'من الناس إلى البقرة'}
+                    </Text>
+                    <View
+                      className={`w-6 h-6 rounded-full border-2 items-center justify-center ${selected ? 'border-line-brand' : 'border-line-strong'}`}
+                    >
+                      {selected && (
+                        <View className="w-3 h-3 rounded-full bg-primary" />
+                      )}
+                    </View>
+                  </View>
+                  <View className="h-px bg-line dark:bg-line-dark" />
+                  <Text
+                    className={`${typography.bodySm} text-fg-secondary dark:text-fg-secondary-dark`}
+                    style={arabicText}
+                  >
+                    ورد الحفظ القادم
+                  </Text>
+                  {range ? (
+                    <>
+                      <Text
+                        className={`${typography.headingLg} text-brand dark:text-brand-dark`}
+                        style={arabicText}
+                      >
+                        سورة {name}
+                      </Text>
+                      <Text
+                        className={`${typography.bodyMd} text-fg-secondary dark:text-fg-secondary-dark`}
+                        style={arabicText}
+                      >
+                        من الآية {range.from.ayah} إلى الآية {range.to.ayah}
+                      </Text>
+                    </>
+                  ) : (
+                    <Text
+                      className={`${typography.bodyMd} text-fg-secondary dark:text-fg-secondary-dark`}
+                      style={arabicText}
+                    >
+                      أتممت حفظ القرآن
+                    </Text>
+                  )}
+                </Pressable>
+              );
+            })
+          )}
+          {error && <Banner message={error} tone="error" />}
+          <Button
+            label="متابعة"
+            loading={busy}
+            disabled={!direction || !preview.data}
+            onPress={() => void finish()}
+            testID="direction-next"
+          />
+        </View>
+      )}
       {picker === 'birth' && (
         <BirthDatePicker
           value={birth}

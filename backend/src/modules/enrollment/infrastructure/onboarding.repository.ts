@@ -118,8 +118,8 @@ export class OnboardingRepository {
       }
       const role = membershipId ? 'Student' : 'User';
       await manager.query(
-        `INSERT INTO onboarding_registrations (user_id, existing_student, first_name, last_name, gender, birth_date, phone_number, occupation, country_code, city, old_coverage, program_coverage, membership_id)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::int4multirange,$12::int4multirange,$13)`,
+        `INSERT INTO onboarding_registrations (user_id, existing_student, first_name, last_name, gender, birth_date, phone_number, occupation, country_code, city, old_coverage, program_coverage, membership_id, memorization_direction)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::int4multirange,$12::int4multirange,$13,$14)`,
         [
           userId,
           p.existing_student,
@@ -134,6 +134,7 @@ export class OnboardingRepository {
           multirange(registration.oldCoverage),
           multirange(registration.programCoverage),
           membershipId,
+          p.memorization_direction,
         ],
       );
       await manager.query(

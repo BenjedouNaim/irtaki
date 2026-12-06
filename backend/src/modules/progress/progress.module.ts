@@ -21,6 +21,10 @@ import { ProgressController } from './presentation/progress.controller';
 import { CoverageReconciliationService } from './application/reconcile-coverage/coverage-reconciliation.service';
 import { CoverageReconciliationJob } from './infrastructure/jobs/coverage-reconciliation.job';
 
+import { StudentActivitiesController } from './presentation/student-activities.controller';
+import { StudentActivitiesUseCase } from './application/student-activities.use-case';
+import { StudentActivitiesRepository } from './infrastructure/student-activities.repository';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -30,8 +34,14 @@ import { CoverageReconciliationJob } from './infrastructure/jobs/coverage-reconc
       SurahTypeOrmEntity,
     ]),
   ],
-  controllers: [QuranController, ProgressController],
+  controllers: [
+    QuranController,
+    ProgressController,
+    StudentActivitiesController,
+  ],
   providers: [
+    StudentActivitiesUseCase,
+    StudentActivitiesRepository,
     {
       provide: COVERAGE_REPOSITORY,
       useClass: CoverageRepository,

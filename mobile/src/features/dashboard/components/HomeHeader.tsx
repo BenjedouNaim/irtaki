@@ -14,6 +14,7 @@ import { useMyMembership } from '../hooks/useMyMembership';
 export interface HomeHeaderProps {
   /** Avatar tap → SCR-34 Profile/Account. */
   onOpenProfile: () => void;
+  showBrand?: boolean;
   /** Injected for deterministic greetings in specs; defaults to now. */
   now?: () => Date;
   testID?: string;
@@ -38,6 +39,7 @@ export function describeMembership(
  */
 export function HomeHeader({
   onOpenProfile,
+  showBrand = false,
   now = () => new Date(),
   testID = 'home-header',
 }: HomeHeaderProps) {
@@ -117,6 +119,14 @@ export function HomeHeader({
           </Text>
         ) : null}
       </View>
+      {showBrand && (
+        <Text
+          className={`${typography.headingXl} text-brand dark:text-brand-dark`}
+          style={{ lineHeight: 46 }}
+        >
+          ارتقِ
+        </Text>
+      )}
     </View>
   );
 }

@@ -120,6 +120,7 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
         .set('Authorization', `Bearer ${loginRes.body.access_token}`)
         .send({
           existing_student: false,
+          memorization_direction: 'forward',
           first_name: 'محمد',
           last_name: 'الطرابلسي',
           gender: 'Male',

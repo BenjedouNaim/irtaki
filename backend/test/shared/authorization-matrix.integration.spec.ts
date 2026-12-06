@@ -754,7 +754,7 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
           : sideA.applicant;
         if (allowed) {
           await dataSource.query(
-            `INSERT INTO onboarding_registrations (user_id,existing_student,first_name,last_name,gender,birth_date,phone_number,occupation,country_code,city,old_coverage,program_coverage) VALUES ($1,false,'محمد','التونسي','Male','2000-01-01','+21620123456','طالب','TN','تونس','{}','{}')`,
+            `INSERT INTO onboarding_registrations (user_id,existing_student,first_name,last_name,gender,birth_date,phone_number,occupation,country_code,city,old_coverage,program_coverage,memorization_direction) VALUES ($1,false,'محمد','التونسي','Male','2000-01-01','+21620123456','طالب','TN','تونس','{}','{}','forward')`,
             [target.userId],
           );
         }

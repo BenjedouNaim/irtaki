@@ -171,6 +171,7 @@ export class GroupPerformanceRepository implements IGroupPerformanceRepository {
          JOIN users u ON u.id = m.user_id
         WHERE m.group_id = $1
           AND m.state = 'Active'
+          AND NOT EXISTS (SELECT 1 FROM onboarding_registrations o WHERE o.membership_id=m.id AND o.memorization_direction IS NOT NULL)
         ORDER BY m.id ASC`,
       [groupId],
     );
@@ -198,6 +199,7 @@ export class GroupPerformanceRepository implements IGroupPerformanceRepository {
         WHERE m.group_id = $1
           AND m.started_at <= $3::date
           AND (m.ended_at IS NULL OR m.ended_at >= $2::date)
+          AND NOT EXISTS (SELECT 1 FROM onboarding_registrations o WHERE o.membership_id=m.id AND o.memorization_direction IS NOT NULL)
         ORDER BY m.id ASC`,
       [groupId, from, to],
     );

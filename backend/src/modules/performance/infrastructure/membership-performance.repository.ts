@@ -8,6 +8,7 @@ import {
 
 interface RawMembershipContextRow {
   membership_id: string;
+  uses_activities: boolean;
   recitation_day: number | string;
   archived_at: string | null;
   started_at: string;
@@ -40,7 +41,8 @@ export class MembershipPerformanceRepository implements IMembershipPerformanceRe
               g.archived_at::text AS archived_at,
               m.started_at::text  AS started_at,
               m.ended_at::text    AS ended_at,
-              u.timezone
+              u.timezone,
+              EXISTS (SELECT 1 FROM onboarding_registrations o WHERE o.membership_id=m.id AND o.memorization_direction IS NOT NULL) AS uses_activities
          FROM memberships m
          JOIN groups g ON g.id = m.group_id
          JOIN users  u ON u.id = m.user_id
@@ -56,6 +58,7 @@ export class MembershipPerformanceRepository implements IMembershipPerformanceRe
     const row = rows[0];
     return {
       membershipId: row.membership_id,
+      usesActivities: row.uses_activities,
       recitationDay: Number(row.recitation_day),
       archivedAt: row.archived_at
         ? new Date(row.archived_at).toISOString()

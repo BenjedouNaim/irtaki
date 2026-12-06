@@ -172,6 +172,7 @@ export class WeeklyReportRepository implements IWeeklyReportRepository {
          JOIN users  u ON u.id = m.user_id
         WHERE m.user_id = $1
           AND m.state = 'Active'
+          AND NOT EXISTS (SELECT 1 FROM onboarding_registrations o WHERE o.membership_id=m.id AND o.memorization_direction IS NOT NULL)
         LIMIT 1`,
       [userId],
     );

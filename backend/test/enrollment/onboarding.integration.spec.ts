@@ -5,11 +5,15 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
+import type { StudentActivitiesUseCase } from '../../src/modules/progress/application/student-activities.use-case';
 import { signInFixture } from '../shared/firebase-fixtures';
 import { stopScheduledJobs } from '../shared/scheduled-jobs';
 
+type Activities = Awaited<ReturnType<StudentActivitiesUseCase['execute']>>;
+
 const base = {
   existing_student: true,
+  memorization_direction: 'forward',
   first_name: 'محمد',
   last_name: 'التونسي',
   gender: 'Male',
@@ -45,11 +49,12 @@ describe('Onboarding — roster claim and registration', () => {
     await app.init();
     stopScheduledJobs(app);
     db = app.get(DataSource);
+    const recitationDay = ((new Date().getUTCDay() + 2) % 7) + 1;
     await db.query(
       `INSERT INTO groups (id,name,gender,recitation_day,enrollment_status,lifecycle_state,teacher_id,assistant_id,created_by)
-      SELECT $1,$2,'Male',7,'Closed','Active', t.id,a.id,d.id FROM users t, users a, users d
+      SELECT $1,$2,'Male',$3,'Closed','Active', t.id,a.id,d.id FROM users t, users a, users d
       WHERE t.email='teacher1@irtaki.tn' AND a.email='assistant1@irtaki.tn' AND d.role='Admin'`,
-      [groupId, `Onboarding ${groupId}`],
+      [groupId, `Onboarding ${groupId}`, recitationDay],
     );
   });
   afterAll(async () => {
@@ -69,6 +74,10 @@ describe('Onboarding — roster claim and registration', () => {
         'DELETE FROM memorization_coverage WHERE membership_id IN (SELECT id FROM memberships WHERE group_id=$1)',
         [groupId],
       );
+      await db.query(
+        'DELETE FROM student_daily_activities WHERE membership_id IN (SELECT id FROM memberships WHERE group_id=$1)',
+        [groupId],
+      );
       await db.query('DELETE FROM memberships WHERE group_id=$1', [groupId]);
       await db.query('DELETE FROM groups WHERE id=$1', [groupId]);
       await db.query(
@@ -84,6 +93,169 @@ describe('Onboarding — roster claim and registration', () => {
       'INSERT INTO student_roster_links (phone_number,group_id) VALUES ($1,$2)',
       [phone, groupId],
     );
+  it('previews both directions, records editable activities and rejects past dates or other roles', async () => {
+    const phone = '+21620123459';
+    await link(phone);
+    const user = await signIn();
+    const auth = `Bearer ${user.access_token}`;
+    const payload = {
+      old_coverage: base.old_coverage,
+      program_coverage: base.program_coverage,
+    };
+    await http()
+      .post('/api/v1/onboarding/memorization-preview')
+      .set('Authorization', auth)
+      .send(payload)
+      .expect(200)
+      .expect((r) =>
+        expect(r.body).toMatchObject({
+          forward: { from: { surah: 2, ayah: 24 } },
+        }),
+      );
+    await http()
+      .get('/api/v1/me/activities')
+      .set('Authorization', auth)
+      .expect(403);
+    await post(user.access_token, { ...base, phone_number: phone }).expect(200);
+    const response = await http()
+      .get('/api/v1/me/activities')
+      .set('Authorization', auth)
+      .expect(200);
+    const { date, memorization } = response.body as Activities;
+    if (!memorization) throw new Error('Expected memorization portion');
+    expect(memorization.from).toEqual({ surah: 2, ayah: 24 });
+    const mark = {
+      date,
+      activity: 'memorization',
+      completed: true,
+      end_ayah: memorization.from.ayah,
+    };
+    await http()
+      .patch('/api/v1/me/activities')
+      .set('Authorization', auth)
+      .send({ ...mark, date: '2000-01-01' })
+      .expect(422);
+    await http()
+      .patch('/api/v1/me/activities')
+      .set('Authorization', auth)
+      .send({ ...mark, end_ayah: 999 })
+      .expect(422);
+    await http()
+      .patch('/api/v1/me/activities')
+      .set('Authorization', auth)
+      .send(mark)
+      .expect(200)
+      .expect((r) =>
+        expect((r.body as Activities).memorization?.completed).toBe(true),
+      );
+    await http()
+      .patch('/api/v1/me/activities')
+      .set('Authorization', auth)
+      .send({ date, activity: 'recent', completed: true })
+      .expect(200)
+      .expect((r) =>
+        expect((r.body as Activities).recent.completed).toBe(true),
+      );
+    await http()
+      .patch('/api/v1/me/activities')
+      .set('Authorization', auth)
+      .send({ ...mark, completed: false })
+      .expect(200)
+      .expect((r) =>
+        expect((r.body as Activities).memorization?.completed).toBe(false),
+      );
+    await http()
+      .get('/api/v1/me/activities')
+      .set('Authorization', auth)
+      .expect(200)
+      .expect((r) => {
+        expect((r.body as Activities).memorization?.completed).toBe(false);
+        expect((r.body as Activities).recent.completed).toBe(true);
+      });
+  });
+  it('records both revision portions independently and does not count new students as missing reports', async () => {
+    const phone = '+21620123460';
+    await link(phone);
+    const student = await signIn();
+    await post(student.access_token, {
+      ...base,
+      phone_number: phone,
+      program_coverage: [
+        { from: { surah: 2, ayah: 1 }, to: { surah: 3, ayah: 90 } },
+      ],
+    }).expect(200);
+    const token = `Bearer ${student.access_token}`;
+    const planResponse = await http()
+      .get('/api/v1/me/activities')
+      .set('Authorization', token)
+      .expect(200);
+    const plan = planResponse.body as Activities;
+    expect(plan.cycle.length).toBe(2);
+    expect(plan.rotating.ranges.length).toBeGreaterThan(0);
+    await http()
+      .patch('/api/v1/me/activities')
+      .set('Authorization', token)
+      .send({ date: plan.date, activity: 'rotating', completed: true })
+      .expect(200)
+      .expect((r) => {
+        expect((r.body as Activities).rotating.completed).toBe(true);
+        expect((r.body as Activities).recent.completed).toBe(false);
+      });
+    await http()
+      .patch('/api/v1/me/activities')
+      .set('Authorization', token)
+      .send({ date: plan.date, activity: 'recent', completed: true })
+      .expect(200)
+      .expect((r) => {
+        expect((r.body as Activities).rotating.completed).toBe(true);
+        expect((r.body as Activities).recent.completed).toBe(true);
+      });
+    const [member] = await db.query<Array<{ id: string }>>(
+      'SELECT id FROM memberships WHERE user_id=$1',
+      [student.id],
+    );
+    const staff = await db.query<Array<{ email: string }>>(
+      "SELECT email FROM users WHERE email IN ('teacher1@irtaki.tn','assistant1@irtaki.tn') OR role='Admin'",
+    );
+    for (const person of staff) {
+      const { body } = await signInFixture(app, person.email);
+      await http()
+        .get('/api/v1/me/activities')
+        .set('Authorization', `Bearer ${body.access_token}`)
+        .expect(403);
+      await http()
+        .patch('/api/v1/me/activities')
+        .set('Authorization', `Bearer ${body.access_token}`)
+        .send({ date: plan.date, activity: 'recent', completed: true })
+        .expect(403);
+      await http()
+        .post('/api/v1/onboarding/memorization-preview')
+        .set('Authorization', `Bearer ${body.access_token}`)
+        .send({ old_coverage: [], program_coverage: [] })
+        .expect(403);
+      if (person.email === 'teacher1@irtaki.tn')
+        await http()
+          .get(`/api/v1/memberships/${member.id}/performance`)
+          .set('Authorization', `Bearer ${body.access_token}`)
+          .expect(200)
+          .expect((r) => {
+            expect(r.body).toMatchObject({
+              data: { commitment_score: null, day_breakdown: { no_report: 0 } },
+            });
+          });
+    }
+    await http().get('/api/v1/me/activities').expect(401);
+    expect(
+      await db.query('SELECT id FROM daily_reports WHERE membership_id=$1', [
+        member.id,
+      ]),
+    ).toHaveLength(0);
+    expect(
+      await db.query('SELECT id FROM weekly_reports WHERE membership_id=$1', [
+        member.id,
+      ]),
+    ).toHaveLength(0);
+  });
   it('creates a membership, canonical program coverage and permanent claim atomically; permits a closed existing group', async () => {
     const phone = '+21620123451';
     await link(phone);

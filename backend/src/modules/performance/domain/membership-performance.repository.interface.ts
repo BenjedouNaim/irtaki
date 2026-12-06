@@ -16,6 +16,7 @@ export const MEMBERSHIP_PERFORMANCE_REPOSITORY = Symbol(
  */
 export interface MembershipPerformanceContextRecord {
   membershipId: string;
+  usesActivities?: boolean;
   /** `groups.recitation_day`, ISO day-of-week 1..7 — BR-15's week anchor. */
   recitationDay: number;
   /** `groups.archived_at` as an ISO-8601 instant, null while Active. */

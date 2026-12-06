@@ -5,11 +5,13 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react-native';
 import { OnboardingScreen } from '../OnboardingScreen';
 import {
   checkOnboardingPhone,
   completeOnboarding,
+  previewMemorization,
 } from '@/shared/api/onboarding.client';
 import { listHizbBoundaries, listSurahs } from '@/shared/api/quran.client';
 import { ApiError } from '@/shared/api/types';
@@ -26,6 +28,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('@/shared/api/onboarding.client', () => ({
   checkOnboardingPhone: jest.fn(),
   completeOnboarding: jest.fn(),
+  previewMemorization: jest.fn(),
 }));
 jest.mock('@/shared/api/quran.client', () => ({
   listSurahs: jest.fn(),
@@ -80,6 +83,10 @@ describe('OnboardingScreen', () => {
     jest.mocked(listSurahs).mockResolvedValue(surahs);
     jest.mocked(listHizbBoundaries).mockResolvedValue(hizbs);
     jest.mocked(checkOnboardingPhone).mockResolvedValue({ valid: true });
+    jest.mocked(previewMemorization).mockResolvedValue({
+      forward: { from: { surah: 2, ayah: 1 }, to: { surah: 2, ayah: 5 } },
+      reverse: { from: { surah: 114, ayah: 1 }, to: { surah: 114, ayah: 6 } },
+    });
   });
   it('new registration skips program memorization and records only after final submission', async () => {
     jest.mocked(completeOnboarding).mockResolvedValue({ role: 'User' });
@@ -89,10 +96,13 @@ describe('OnboardingScreen', () => {
     expect(completeOnboarding).not.toHaveBeenCalled();
     fireEvent.press(screen.getByTestId('hizb-1'));
     fireEvent.press(screen.getByTestId('memorization-next'));
+    fireEvent.press(await screen.findByTestId('direction-forward'));
+    fireEvent.press(screen.getByTestId('direction-next'));
     await waitFor(() => expect(recorded).toHaveBeenCalled());
     expect(completeOnboarding).toHaveBeenCalledWith(
       expect.objectContaining({
         existing_student: false,
+        memorization_direction: 'forward',
         phone_number: '+21620123456',
         first_name: 'محمد',
         last_name: 'التونسي',
@@ -110,12 +120,25 @@ describe('OnboardingScreen', () => {
     jest.mocked(completeOnboarding).mockResolvedValue({ role: 'Student' });
     launch();
     await profile(true);
+    function expectFixedActions() {
+      const scroll = within(screen.getByTestId('memorization-scroll'));
+      const footer = within(screen.getByTestId('memorization-actions'));
+      expect(scroll.getByTestId('hizb-60')).toBeTruthy();
+      expect(scroll.queryByTestId('memorization-next')).toBeNull();
+      expect(scroll.queryByTestId('open-ayah-range')).toBeNull();
+      expect(footer.getByTestId('memorization-next')).toBeEnabled();
+      expect(footer.getByTestId('open-ayah-range')).toBeEnabled();
+    }
+    expectFixedActions();
     fireEvent.press(screen.getByTestId('hizb-1'));
     fireEvent.press(screen.getByTestId('memorization-next'));
+    expectFixedActions();
     expect(screen.getByTestId('hizb-1')).toBeDisabled();
     expect(screen.queryByTestId('dismiss-hint')).toBeNull();
     fireEvent.press(screen.getByTestId('hizb-2'));
     fireEvent.press(screen.getByTestId('memorization-next'));
+    fireEvent.press(await screen.findByTestId('direction-reverse'));
+    fireEvent.press(screen.getByTestId('direction-next'));
     await waitFor(() =>
       expect(mockReplace).toHaveBeenCalledWith('/(app)/student'),
     );

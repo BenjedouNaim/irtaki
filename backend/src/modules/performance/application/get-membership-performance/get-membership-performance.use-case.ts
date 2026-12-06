@@ -65,6 +65,27 @@ export class GetMembershipPerformanceUseCase {
       });
     }
 
+    // The previous report-based statistics cannot describe activity-model students.
+    // Teacher-side activity monitoring is deferred; never count these students as overdue.
+    if (context.usesActivities)
+      return {
+        data: {
+          commitment_score: null,
+          submission_rate: null,
+          memorization_rate: null,
+          revision_rate: null,
+          attendance_rate: null,
+          repetition_quality: null,
+          day_breakdown: {
+            normal: 0,
+            revision: 0,
+            absent_excused: 0,
+            absent_other: 0,
+            no_report: 0,
+          },
+          days_since_last_report: 0,
+        },
+      };
     return {
       data: await computeMembershipPerformance(
         {

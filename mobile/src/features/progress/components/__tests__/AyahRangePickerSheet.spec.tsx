@@ -76,7 +76,7 @@ describe('AyahRangePickerSheet', () => {
         surahs={surahs}
         onCancel={jest.fn()}
         onConfirm={confirm}
-        validateRange={() => 'يتداخل النطاق مع المحفوظ القديم'}
+        validateRange={() => 'يتداخل المقطع مع المحفوظ القديم'}
       />,
     );
     start('البَقَرَة');
@@ -86,7 +86,7 @@ describe('AyahRangePickerSheet', () => {
     expect(screen.getByTestId('add-ayah-range')).toBeDisabled();
     end('البَقَرَة');
     fireEvent.press(screen.getByTestId('confirm-endpoint'));
-    expect(screen.getByText('يتداخل النطاق مع المحفوظ القديم')).toBeTruthy();
+    expect(screen.getByText('يتداخل المقطع مع المحفوظ القديم')).toBeTruthy();
     expect(screen.getByTestId('add-ayah-range')).toBeDisabled();
     expect(confirm).not.toHaveBeenCalled();
   });

@@ -11,13 +11,8 @@ export async function pushDestination(
 ): Promise<Href> {
   switch (payload.eventType) {
     case 'N-01':
-      return role === 'Student'
-        ? '/(app)/student/daily-report/type-selection'
-        : homeRouteForRole(role);
     case 'N-02':
-      return role === 'Student'
-        ? '/(app)/student/weekly-report'
-        : homeRouteForRole(role);
+      return homeRouteForRole(role);
     case 'N-03':
     case 'N-04':
     case 'N-08':

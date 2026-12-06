@@ -83,6 +83,10 @@ module.exports = ({ config }) => {
           android: {
             enableMinifyInReleaseBuilds: true,
             enableShrinkResourcesInReleaseBuilds: true,
+            // Expo Modules Core reads @Field through reflection. Preserve it
+            // until our SDK includes the upstream fix (expo/expo#51206).
+            extraProguardRules:
+              '-keep @interface expo.modules.kotlin.records.Field { *; }',
           },
           ios: { useFrameworks: 'static' },
         },

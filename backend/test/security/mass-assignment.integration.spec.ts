@@ -407,6 +407,7 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
           body: {
             phone_number: '+21620123450',
             existing_student: false,
+            memorization_direction: 'forward',
             first_name: 'محمد',
             last_name: 'التونسي',
             gender: 'Male',
@@ -430,6 +431,50 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
           ),
         ).toBe(0);
       },
+    },
+    {
+      id: 'POST /onboarding/memorization-preview',
+      method: 'post',
+      route: 'POST /onboarding/memorization-preview',
+      outcome: 'rejected-by-allow-list',
+      injected: { membership_id: 'unexpected' },
+      prepare: async () => {
+        const caller = await registerActor(UserRole.User);
+        return {
+          path: '/api/v1/onboarding/memorization-preview',
+          body: { old_coverage: [], program_coverage: [] },
+          token: caller.accessToken,
+          context: { callerId: caller.userId },
+        };
+      },
+      assertNotApplied: async (prepared) =>
+        expect(
+          await countRows(
+            'SELECT count(*) FROM onboarding_registrations WHERE user_id=$1',
+            [prepared.context.callerId],
+          ),
+        ).toBe(0),
+    },
+    {
+      id: 'PATCH /me/activities',
+      method: 'patch',
+      route: 'PATCH /me/activities',
+      outcome: 'rejected-by-allow-list',
+      injected: { membership_id: 'unexpected' },
+      prepare: () =>
+        Promise.resolve({
+          path: '/api/v1/me/activities',
+          body: { date: '2026-12-06', activity: 'recent', completed: true },
+          token: student.accessToken,
+          context: { callerId: student.userId },
+        }),
+      assertNotApplied: async (prepared) =>
+        expect(
+          await countRows(
+            'SELECT count(*) FROM student_daily_activities a JOIN memberships m ON m.id=a.membership_id WHERE m.user_id=$1',
+            [prepared.context.callerId],
+          ),
+        ).toBe(0),
     },
     {
       id: 'POST /onboarding/check-phone',
