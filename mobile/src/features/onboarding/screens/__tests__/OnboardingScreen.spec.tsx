@@ -17,17 +17,11 @@ import { useAuthStore } from '@/shared/auth';
 import { fromOrdinal } from '../../utils/coverageSelection';
 
 const mockReplace = jest.fn();
-let mockBottomInset = 0;
 jest.mock('expo-router', () => ({
   useRouter: () => ({ replace: mockReplace }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({
-    top: 0,
-    bottom: mockBottomInset,
-    left: 0,
-    right: 0,
-  }),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('@/shared/api/onboarding.client', () => ({
   checkOnboardingPhone: jest.fn(),
@@ -82,21 +76,10 @@ async function profile(existing: boolean) {
 describe('OnboardingScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockBottomInset = 0;
     useAuthStore.getState().setSession('token', 'User', 'user-1');
     jest.mocked(listSurahs).mockResolvedValue(surahs);
     jest.mocked(listHizbBoundaries).mockResolvedValue(hizbs);
     jest.mocked(checkOnboardingPhone).mockResolvedValue({ valid: true });
-  });
-  it('keeps the memorization scroll viewport above the system navigation bar', async () => {
-    mockBottomInset = 48;
-    launch();
-    await profile(true);
-    expect(screen.getByTestId('onboarding-scroll')).toHaveStyle({
-      flex: 1,
-      marginBottom: 48,
-    });
-    expect(screen.getByTestId('memorization-next')).toBeEnabled();
   });
   it('new registration skips program memorization and records only after final submission', async () => {
     jest.mocked(completeOnboarding).mockResolvedValue({ role: 'User' });

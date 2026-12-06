@@ -1,6 +1,5 @@
 import React from 'react';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TabBar, TAB_BAR_ITEMS } from '@/shared/components/TabBar';
 
 export type AssistantTabKey = 'home' | 'join-requests' | 'payments';
@@ -28,7 +27,6 @@ export function AssistantTabBar({
   testID = 'assistant-tab-bar',
 }: AssistantTabBarProps) {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
 
   const handleSelect = (key: string) => {
     if (key === activeKey) return;
@@ -60,7 +58,7 @@ export function AssistantTabBar({
       items={ASSISTANT_TAB_ITEMS}
       activeKey={activeKey}
       onSelect={handleSelect}
-      bottomInset={insets.bottom > 0 ? insets.bottom : 12}
+      bottomInset={0}
       testID={testID}
     />
   );

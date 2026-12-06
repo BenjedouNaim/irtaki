@@ -51,7 +51,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       className="flex-1 bg-canvas dark:bg-canvas-dark"
       contentContainerStyle={{
         flexGrow: 1,
-        paddingBottom: Math.max(insets.bottom + 24, 32),
+        paddingBottom: 24,
       }}
       showsVerticalScrollIndicator={false}
       testID="login-screen"

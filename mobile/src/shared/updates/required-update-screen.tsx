@@ -55,6 +55,7 @@ export function RequiredUpdateScreen() {
       >
         <Text
           className={`${typography.displayLg} text-center text-brand dark:text-brand-dark`}
+          style={{ lineHeight: 72, writingDirection: 'rtl' }}
         >
           ارتقِ
         </Text>
