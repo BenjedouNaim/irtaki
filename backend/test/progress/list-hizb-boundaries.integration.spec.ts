@@ -1,3 +1,4 @@
+import { signInFixture } from '../shared/firebase-fixtures';
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -6,14 +7,6 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
-import {
-  PASSWORD_HASHER,
-  IPasswordHasher,
-} from '../../src/modules/identity/domain/password-hasher.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import { HizbBoundaryDto } from '../../src/modules/progress/application/list-hizb-boundaries/list-hizb-boundaries-response.dto';
 import {
@@ -26,17 +19,11 @@ describe('GET /quran/hizb-boundaries (F-PRG-05 / API-044 Integration)', () => {
   let dataSource: DataSource;
 
   const testEmailDomain = '@test-list-hizb-boundaries.com';
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -63,10 +50,6 @@ describe('GET /quran/hizb-boundaries (F-PRG-05 / API-044 Integration)', () => {
       'DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)',
       [`%${testEmailDomain}`],
     );
-    await dataSource.query(
-      'DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)',
-      [`%${testEmailDomain}`],
-    );
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [
       `%${testEmailDomain}`,
     ]);
@@ -76,7 +59,6 @@ describe('GET /quran/hizb-boundaries (F-PRG-05 / API-044 Integration)', () => {
     role: UserRole,
   ): Promise<{ accessToken: string; userId: string }> {
     const email = `${role.toLowerCase()}-${uuidv7()}${testEmailDomain}`;
-    const password = 'Password123!';
 
     // If role is Admin, respect DB-UQ-08 (single admin system-wide)
     if (role === UserRole.Admin) {
@@ -88,43 +70,28 @@ describe('GET /quran/hizb-boundaries (F-PRG-05 / API-044 Integration)', () => {
       if (existingAdmins.length > 0) {
         const adminId = existingAdmins[0].id;
         const adminEmail = existingAdmins[0].email;
-        const passwordHasher = app.get<IPasswordHasher>(PASSWORD_HASHER);
-        const hash = await passwordHasher.hash(password);
-        await dataSource.query(
-          'UPDATE users SET password_hash = $1 WHERE id = $2',
-          [hash, adminId],
-        );
 
-        const loginRes = await request(app.getHttpServer())
-          .post('/api/v1/auth/login')
-          .send({ email: adminEmail, password })
-          .expect(HttpStatus.OK);
+        const loginRes = await signInFixture(app, adminEmail);
 
         return {
-          accessToken: loginRes.body.access_token as string,
+          accessToken: loginRes.body.access_token,
           userId: adminId,
         };
       }
     }
 
-    const registration = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password, timezone: 'Africa/Tunis' })
-      .expect(HttpStatus.CREATED);
+    const registration = await signInFixture(app, email, 'Africa/Tunis');
 
-    const userId = registration.body.id as string;
+    const userId = registration.body.id;
     await dataSource.query(
       'UPDATE users SET role = $1, full_name = $2, gender = $3 WHERE id = $4',
       [role, `${role} test user`, 'Male', userId],
     );
 
-    const login = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password })
-      .expect(HttpStatus.OK);
+    const login = await signInFixture(app, email);
 
     return {
-      accessToken: login.body.access_token as string,
+      accessToken: login.body.access_token,
       userId,
     };
   }

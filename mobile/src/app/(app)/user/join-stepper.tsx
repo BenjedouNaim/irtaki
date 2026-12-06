@@ -1,6 +1,6 @@
 import React from 'react';
-import { JoinStepperScreen } from '@/features/joinRequests/screens/JoinStepperScreen';
+import { Redirect } from 'expo-router';
 
 export default function JoinStepperRoute() {
-  return <JoinStepperScreen />;
+  return <Redirect href="/(app)/user" />;
 }

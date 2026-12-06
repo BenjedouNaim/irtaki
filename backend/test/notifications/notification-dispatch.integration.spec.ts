@@ -1,3 +1,4 @@
+import { signInFixture } from '../shared/firebase-fixtures';
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -6,14 +7,6 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
-import {
-  IPasswordHasher,
-  PASSWORD_HASHER,
-} from '../../src/modules/identity/domain/password-hasher.interface';
 import { JoinRequestAcceptedEvent } from '../../src/modules/enrollment/domain/events/join-request-accepted.event';
 import { JoinRequestRejectedEvent } from '../../src/modules/enrollment/domain/events/join-request-rejected.event';
 import { JoinRequestSubmittedEvent } from '../../src/modules/enrollment/domain/events/join-request-submitted.event';
@@ -108,10 +101,6 @@ describe('F-NOT-05 — notification dispatch (SAS §22, SA §21) Integration', (
   const testEmailDomain = '@test-notification-dispatch.com';
   const testGroupPrefix = 'F-NOT-05 dispatch group';
 
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
-
   /** Everything the recorder saw, in order. */
   const pushed: Array<{ token: string; payload: PushPayload }> = [];
   let nextSendResult: PushSendResult = {
@@ -137,8 +126,6 @@ describe('F-NOT-05 — notification dispatch (SAS §22, SA §21) Integration', (
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
       .overrideProvider(PUSH_SENDER)
       .useValue(recordingSender)
       .compile();
@@ -196,7 +183,7 @@ describe('F-NOT-05 — notification dispatch (SAS §22, SA §21) Integration', (
       `DELETE FROM join_requests WHERE user_id IN ${mine}`,
       `DELETE FROM groups WHERE name LIKE '${testGroupPrefix}%' AND $1::text IS NOT NULL`,
       `DELETE FROM audit_entries WHERE actor_id IN ${mine}`,
-      `DELETE FROM auth_tokens WHERE user_id IN ${mine}`,
+
       `DELETE FROM users WHERE email LIKE $1`,
     ]) {
       await dataSource.query(statement, params);
@@ -206,8 +193,8 @@ describe('F-NOT-05 — notification dispatch (SAS §22, SA §21) Integration', (
   async function createUser(role: string, timezone: string): Promise<string> {
     const id = uuidv7();
     await dataSource.query(
-      `INSERT INTO users (id, email, password_hash, role, full_name, gender, timezone)
-       VALUES ($1, $2, 'not-a-login-in-this-suite', $3, $4, 'Male', $5)`,
+      `INSERT INTO users (id, email, firebase_uid, role, full_name, gender, timezone)
+       VALUES ($1, $2, ('fixture:' || $2::varchar), $3, $4, 'Male', $5)`,
       [
         id,
         `${role.toLowerCase()}-${id}${testEmailDomain}`,
@@ -293,19 +280,11 @@ describe('F-NOT-05 — notification dispatch (SAS §22, SA §21) Integration', (
    * endpoint rather than a listener directly.
    */
   async function loginAsAdmin(): Promise<string> {
-    const password = 'Password123!';
     const admins: Array<{ id: string; email: string }> = await dataSource.query(
       "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
     );
-    const hasher = app.get<IPasswordHasher>(PASSWORD_HASHER);
-    await dataSource.query(
-      'UPDATE users SET password_hash = $1 WHERE id = $2',
-      [await hasher.hash(password), admins[0].id],
-    );
-    const login = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email: admins[0].email, password });
-    return login.body.access_token as string;
+    const login = await signInFixture(app, admins[0].email);
+    return login.body.access_token;
   }
 
   async function mute(userId: string, category: string): Promise<void> {

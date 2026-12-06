@@ -1,7 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
-import { JwtModule } from '@nestjs/jwt';
+import { IdentityModule } from '../modules/identity/identity.module';
 import { HttpExceptionFilter } from './filters/http-exception.filter';
 import { PinoLoggerService } from './logging/logger.service';
 import { HealthchecksPingService } from './observability/healthchecks-ping.service';
@@ -13,7 +13,7 @@ import { RateLimitGuard } from './guards/rate-limit.guard';
 
 @Global()
 @Module({
-  imports: [ConfigModule, JwtModule.register({})],
+  imports: [ConfigModule, IdentityModule],
   providers: [
     PinoLoggerService,
     HealthchecksPingService,

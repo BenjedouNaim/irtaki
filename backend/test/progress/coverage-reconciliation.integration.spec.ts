@@ -4,10 +4,6 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
 import { CoverageReconciliationJob } from '../../src/modules/progress/infrastructure/jobs/coverage-reconciliation.job';
 import {
   purgeNotificationLog,
@@ -43,19 +39,13 @@ describe('CoverageReconciliationJob (ADR-029) Integration', () => {
 
   const testEmailDomain = '@test-coverage-reconciliation.com';
   const testGroupPrefix = 'ADR-029 reconciliation group';
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
 
   let staffId: string;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -98,8 +88,8 @@ describe('CoverageReconciliationJob (ADR-029) Integration', () => {
   async function createUser(role: string): Promise<string> {
     const id = uuidv7();
     await dataSource.query(
-      `INSERT INTO users (id, email, password_hash, role, full_name, gender, timezone)
-       VALUES ($1, $2, 'not-a-login-in-this-suite', $3, 'Fixture', 'Male', 'Africa/Tunis')`,
+      `INSERT INTO users (id, email, firebase_uid, role, full_name, gender, timezone)
+       VALUES ($1, $2, ('fixture:' || $2::varchar), $3, 'Fixture', 'Male', 'Africa/Tunis')`,
       [id, `${role.toLowerCase()}-${id}${testEmailDomain}`, role],
     );
     return id;

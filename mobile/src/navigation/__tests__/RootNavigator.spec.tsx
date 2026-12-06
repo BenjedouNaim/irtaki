@@ -40,7 +40,7 @@ describe('RootNavigator (F-DASH-02)', () => {
   it.each(ROLE_HOMES)(
     'routes $role to their Home ($screen)',
     ({ role, route }) => {
-      useAuthStore.getState().setSession('token', role);
+      useAuthStore.getState().setSession('token', role, 'local-user-id');
 
       render(<RootNavigator />);
 

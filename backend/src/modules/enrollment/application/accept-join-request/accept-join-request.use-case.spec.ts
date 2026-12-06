@@ -73,13 +73,15 @@ describe('AcceptJoinRequestUseCase (Unit)', () => {
     };
 
     mockUserRepo = {
-      findByEmail: jest.fn(),
+      findByFirebaseUid: jest.fn(),
+      create: jest.fn(),
       findById: jest.fn(),
       findPageByRole: jest.fn(),
       countByRole: jest.fn(),
       save: jest.fn(),
       promoteToStudent: jest.fn(),
       demoteToUser: jest.fn(),
+      hasCompletedOnboarding: jest.fn().mockResolvedValue(true),
       promoteFromUserRole: jest.fn(),
     };
 

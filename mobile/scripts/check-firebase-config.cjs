@@ -12,13 +12,15 @@ try {
   const iosConfig = join(fixtureRoot, 'GoogleService-Info.plist');
   writeFileSync(androidConfig, JSON.stringify({
     project_info: { project_number: '123456789012', project_id: 'irtaki-config-test', storage_bucket: 'irtaki-config-test.appspot.com' },
-    client: [{ client_info: { mobilesdk_app_id: '1:123456789012:android:1234567890abcdef', android_client_info: { package_name: applicationId } }, api_key: [{ current_key: 'config-test-placeholder' }] }],
+    client: [{ client_info: { mobilesdk_app_id: '1:123456789012:android:1234567890abcdef', android_client_info: { package_name: applicationId } }, oauth_client: [{ client_id: '123456789012-test.apps.googleusercontent.com', client_type: 3 }], api_key: [{ current_key: 'config-test-placeholder' }] }],
     configuration_version: '1',
   }));
   writeFileSync(iosConfig, `<?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
     <plist version="1.0"><dict>
     <key>GOOGLE_APP_ID</key><string>1:123456789012:ios:1234567890abcdef</string>
+    <key>CLIENT_ID</key><string>123456789012-test.apps.googleusercontent.com</string>
+    <key>REVERSED_CLIENT_ID</key><string>com.googleusercontent.apps.123456789012-test</string>
     <key>GCM_SENDER_ID</key><string>123456789012</string>
     <key>API_KEY</key><string>config-test-placeholder</string>
     <key>PROJECT_ID</key><string>irtaki-config-test</string>
@@ -32,7 +34,7 @@ try {
   const cli = join(dirname(require.resolve('expo/package.json')), 'bin/cli');
   const result = spawnSync(process.execPath, [cli, 'config', '--type', 'introspect', '--json'], {
     cwd: join(__dirname, '..'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
-    env: { ...process.env, ANDROID_APPLICATION_ID: applicationId, IOS_BUNDLE_IDENTIFIER: applicationId,
+    env: { ...process.env, EXPO_NO_DOTENV: '1', ANDROID_APPLICATION_ID: applicationId, IOS_BUNDLE_IDENTIFIER: applicationId,
       FIREBASE_ANDROID_CONFIG: androidConfig, FIREBASE_IOS_CONFIG: iosConfig, IOS_APNS_ENVIRONMENT: 'development',
       XPREM_APP_ID: otaAppId, XPREM_CERTIFICATE_PATH: otaCertificate },
   });
@@ -44,6 +46,8 @@ try {
   assert.equal(config.ios.bundleIdentifier, applicationId);
   assert.equal(config.ios.entitlements['aps-environment'], 'development');
   assert.ok(config.plugins.includes('@react-native-firebase/app'));
+  assert.ok(config.plugins.includes('@react-native-firebase/auth'));
+  assert.ok(config.plugins.includes('@react-native-google-signin/google-signin'));
   // Both libraries declare this metadata. Different values fail Android's manifest merge.
   const firebaseConfig = require('../firebase.json')['react-native'];
   assert.equal(firebaseConfig.analytics_collection_deactivated, true);
@@ -69,7 +73,17 @@ try {
   assert.equal(firebaseConfig.messaging_android_notification_channel_id, 'irtaki');
   assert.equal(defaultChannel.$['android:value'], firebaseConfig.messaging_android_notification_channel_id,
     'Expo and React Native Firebase must declare the same Android notification channel');
-  console.log('Android/iOS Firebase config plugins, APNs entitlement and signed OTA configuration verified with temporary fixtures.');
+  const androidOnly = spawnSync(process.execPath, [cli, 'config', '--type', 'introspect', '--json'], {
+    cwd: join(__dirname, '..'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
+    env: { ...process.env, EXPO_NO_DOTENV: '1', ANDROID_APPLICATION_ID: applicationId,
+      FIREBASE_ANDROID_CONFIG: androidConfig, IOS_BUNDLE_IDENTIFIER: '', FIREBASE_IOS_CONFIG: '', XPREM_APP_ID: otaAppId, XPREM_CERTIFICATE_PATH: otaCertificate },
+  });
+  assert.equal(androidOnly.status, 0, androidOnly.stderr || 'Android-only introspection failed');
+  const androidOnlyConfig = JSON.parse(androidOnly.stdout);
+  assert.equal(androidOnlyConfig.android.package, applicationId);
+  assert.ok(androidOnlyConfig.plugins.includes('@react-native-google-signin/google-signin'));
+  assert.ok(!androidOnlyConfig.plugins.includes('@react-native-firebase/auth'));
+  console.log('Android-only and combined Android/iOS Firebase, APNs and signed OTA configuration verified with temporary fixtures.');
 } finally {
   rmSync(fixtureRoot, { recursive: true, force: true });
 }

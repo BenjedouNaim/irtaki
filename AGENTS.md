@@ -51,6 +51,65 @@ OTA cannot change native dependencies. Deployment is managed outside this
 repository in Coolify; see `mobile/README.md` for release operation. Baseline EAS pipeline references
 remain reference-only pending separately approved reconciliation.
 
+## Approved authentication transition (2026-12-05)
+
+Ayoub approved Google-only sign-in via standard Firebase Authentication, with
+Firebase-managed sessions. Android/Play Store is the current distribution target;
+Sign in with Apple is deferred until an iOS distribution decision. Start with a
+fresh database; no existing account migration or data deletion is authorized by
+the implementation itself. Firebase's US authentication-data processing was
+accepted as an architectural exception, subject to the required legal confirmation;
+all Irtaki profiles, roles, and business data stay in the Tunisian PostgreSQL.
+
+Replace API-001…006 with `POST /auth/google` (verified Firebase ID token,
+optional timezone; returns the local profile), retaining the other API identifiers.
+Firebase manages session persistence and renewal. The backend verifies provider
+tokens, including revocation, and maps the unique Firebase UID to its own UUID
+and current database role; never link accounts by email or trust provider role
+claims. The single Admin is still provisioned at installation, using an explicitly
+chosen verified Google UID by an operator. The other role transitions and all
+application business rules remain unchanged. Remove password credentials,
+password reset, Mailgun and the custom auth token table/session infrastructure.
+Existing spec statements about email/password, JWT, Mailgun, screen counts and
+endpoint counts are superseded; specification reconciliation is a separate flagged
+documentation task.
+
+## Approved onboarding transition (2026-12-05)
+
+Ayoub approved replacing the public User Home/group discovery onboarding with
+an existing-student-first flow. The physical program already operates; its
+roster is linked by canonical international phone number to an existing group.
+CSV import and administration-side registration review are separate future tasks.
+An unclaimed match on the existing-student path activates a membership directly
+on final submission (no SMS/OTP or assistant approval, explicitly accepted by
+Ayoub); the claim is permanent and atomic with the membership, role and initial
+program coverage. A previously claimed phone cannot be claimed again. An
+unmatched existing student, or anyone selecting new registration (even if the
+number matches), records a registration and remains User. Staff candidates
+complete onboarding before Admin promotion; the installation Admin is provisioned
+separately. Existing group validity/gender rules remain in force; the membership
+start date is the onboarding completion date. No payment change is included.
+
+Onboarding requires first name, last name, gender, birth date, international
+phone number (Tunisia default), occupation, country (Tunisia default), and free
+text city. The approved order is path → phone → identity → occupation/location →
+old memorization → program memorization (existing path only). The two inclusive
+ayah-interval sets are disjoint and can be empty. Complete hizbs are quick
+selections; arbitrary ayah ranges update the same grid; a partial hizb is
+read-only detail plus clear-this-hizb. Overlap is rejected, not silently
+subtracted. Only program coverage seeds the live membership's progress. No
+Tajweed questionnaire, minimum five hizbs, program-goal selection, fee consent,
+resume persistence or standalone student success page. Users without a matched
+membership see a registration-recorded status; activated students go straight
+to their dashboard. The old join-request admin/assistant workflow remains for
+separate reconciliation during the administration task; it is no longer the
+mobile onboarding entry. The approved design uses the established RTL theme,
+continuous unlabeled progress and a shared range picker.
+
+The new `/onboarding` status, phone-check and completion contracts supersede the
+old user-facing registration/group-application journey; spec reconciliation is
+separate and the existing documents under `docs/` remain untouched.
+
 ## 1. What Irtaki Is
 
 A mobile app for managing **one** Quran memorization center in Tunisia — enrollment, group management, daily/weekly reporting, performance tracking, offline payment tracking. Single-tenant by design (no multi-center support — see §13). Data must legally stay in Tunisia; this is why hosting is self-hosted Tunisian VPS, not a foreign cloud (see §8).
@@ -88,12 +147,12 @@ All in `docs/`, in dependency order — each was built on top of the ones before
 |---|---|
 | Mobile | React Native + Expo + TypeScript |
 | Backend | NestJS + TypeORM + PostgreSQL |
-| Auth | In-house JWT, **argon2id** password hashing — not bcrypt |
-| Email | Mailgun |
+| Auth | Google Sign-In via Firebase Authentication; local roles and business identity |
+| Email | None (password recovery is managed by Google) |
 | Push | Direct FCM (Android/iOS); Firebase manages APNs |
 | Hosting | Self-hosted Tunisian VPS pair, **Coolify** as deployment platform (data-residency requirement — not swappable for a foreign PaaS) |
 | Backups | MinIO on a second VPS |
-| API style | REST/JSON, URI-versioned, 54 endpoints / 13 resource groups |
+| API style | REST/JSON, URI-versioned, 49 legacy endpoints plus onboarding status, phone check and completion (catalogue reconciliation deferred) |
 | VCS | GitHub, manual issue creation (no automation tooling beyond CI) |
 
 Don't add a new major dependency (state library, ORM, alternate DB, etc.) without checking `SA.md`/`TS.md` first — if it's not there, it wasn't decided, which per §2.2 means: ask, don't assume.
@@ -143,7 +202,7 @@ Every backend module follows the same four-layer split — don't collapse layers
 presentation/    → controllers, DTOs (transport validation)
 application/     → use cases, orchestration (calls domain + infrastructure)
 domain/          → entities, value objects, invariants, domain events (no I/O)
-infrastructure/  → repositories, external adapters (Mailgun, FCM, TypeORM)
+infrastructure/  → repositories, external adapters (Firebase Auth, FCM, TypeORM)
 ```
 
 Entities ≠ database tables — domain modeling is a separate concern from schema design (`DMS.md` vs `DBD.md` are deliberately separate documents). Don't let a table's shape dictate a domain object's shape or vice versa.
@@ -158,7 +217,7 @@ Cross-module communication is **event-based**, not direct service calls, per `SA
 | Coverage model | Interval sets, not a simple percentage counter | A counter can't represent out-of-order or partial re-memorization |
 | Report immutability | Enforced at the **DB trigger** level (BR-21/22) | App-layer-only enforcement is a silent integrity hole — a missed check elsewhere won't catch it |
 | Join-request accept (DS-01) | One atomic transaction: Membership + role change + coverage seed | Splitting this across separate calls risks a half-committed state |
-| Notification degradation | FCM/Mailgun failure must **never** block the triggering request | A notification is best-effort; the underlying action (e.g. submitting a report) must always succeed independently |
+| Notification degradation | FCM failure must **never** block the triggering request | A notification is best-effort; the underlying action (e.g. submitting a report) must always succeed independently |
 | Dashboard aggregation | `GET /me/dashboard` is one call, fanning out server-side | Don't let it regress into the mobile client making 6 separate calls |
 
 ## 9. Git / Commit / PR Conventions
@@ -212,7 +271,7 @@ Security checklist to verify per endpoint, not just at the end of the project: `
 
 Explicitly out of scope — do not implement even if it seems like an obvious improvement:
 
-Online payment processing · offline mode / local sync · in-app recitation, audio, or video · Teacher grading/correction · multi-center or multi-branch support · group capacity limits · report editing or deletion after submission · chat/messaging · any notification beyond the 8 named events · any screen not in `UF.md`'s 35 · any endpoint not in `APIS.md`'s 54.
+Online payment processing · offline mode / local sync · in-app recitation, audio, or video · Teacher grading/correction · multi-center or multi-branch support · group capacity limits · report editing or deletion after submission · chat/messaging · any notification beyond the 8 named events · any screen not in the approved screen catalogue · any endpoint not in the approved API catalogue.
 
 Deliberately deferred to Post-MVP — don't build early "since you're in the area": payment correction/reversal (TDR-01), staff-reassignment history (TDR-02), notification log retention policy (TDR-03), Detox E2E (TDR-04), coverage point-in-time snapshots, read replicas/materialized dashboards, role sub-typing.
 

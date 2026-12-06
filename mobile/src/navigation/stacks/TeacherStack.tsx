@@ -15,11 +15,6 @@ import type { TeacherDashboardDto } from '@/shared/api/dashboard.client';
 import { useDashboard } from '@/features/dashboard/hooks/useDashboard';
 import { describeDashboardError } from '@/features/dashboard/utils/dashboardCopy';
 import { TeacherGroupCard } from '@/features/dashboard/components/TeacherGroupCard';
-import {
-  useAuthStore,
-  getStoredRefreshToken,
-  deleteStoredRefreshToken,
-} from '@/shared/auth/authStore';
 import { formatArabicCount, GROUP_COUNT_FORMS } from '@/shared/utils/format';
 
 /** Figma SCR-22 · empty (37:83): factual, no CTA (UF §23). */
@@ -53,15 +48,10 @@ export function TeacherStack() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      const refreshToken = await getStoredRefreshToken();
-      if (refreshToken) {
-        await logoutUser(refreshToken);
-      }
+      await logoutUser();
     } catch {
       // Best effort logout on API failure
     } finally {
-      await deleteStoredRefreshToken();
-      useAuthStore.getState().clearSession();
       setIsLoggingOut(false);
     }
   };

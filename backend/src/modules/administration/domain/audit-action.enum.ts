@@ -3,8 +3,7 @@
  * (DEC-D05, confirmed by SAS §21) and therefore the only three values
  * `audit_entries.action` may carry (DBD DBT-18 `CHECK`).
  *
- * APIS §9.9 states the write points: `LOGIN` on `/auth/login` and
- * `/auth/register`, `GROUP_CREATED` on `POST /groups`, `ENROLLMENT_TOGGLED`
+ * Approved authentication cutover: `LOGIN` on `/auth/google`, `GROUP_CREATED` on `POST /groups`, `ENROLLMENT_TOGGLED`
  * on `PATCH /groups/{id}/enrollment`. Nothing else writes here and nothing
  * else is read back through API-054 — the gap is a documented decision
  * (RISK-08), not an oversight, and widening it needs a SAS-level change to

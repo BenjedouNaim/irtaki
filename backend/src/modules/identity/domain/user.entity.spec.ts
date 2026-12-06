@@ -10,7 +10,7 @@ describe('User Domain Entity', () => {
   it('instantiates with default role User and normalized lowercase email', () => {
     const user = new User({
       email: ' Test@Example.COM ',
-      passwordHash: 'hash123',
+      firebaseUid: 'hash123',
       timezone: 'Africa/Tunis',
     });
 
@@ -20,7 +20,6 @@ describe('User Domain Entity', () => {
     expect(user.fullName).toBeNull();
     expect(user.gender).toBeNull();
     expect(user.timezone).toBe('Africa/Tunis');
-    expect(user.mustChangePassword).toBe(false);
     expect(user.createdAt).toBeInstanceOf(Date);
     expect(user.updatedAt).toBeInstanceOf(Date);
   });
@@ -28,7 +27,7 @@ describe('User Domain Entity', () => {
   it('updates timezone and updates timestamp', () => {
     const user = new User({
       email: 'user@example.com',
-      passwordHash: 'hash123',
+      firebaseUid: 'hash123',
       timezone: 'Africa/Tunis',
     });
 
@@ -36,27 +35,11 @@ describe('User Domain Entity', () => {
     expect(user.timezone).toBe('UTC');
   });
 
-  it('updates password hash and updatedAt timestamp', () => {
-    const user = new User({
-      email: 'user@example.com',
-      passwordHash: 'oldHash',
-      timezone: 'Africa/Tunis',
-    });
-
-    const previousUpdatedAt = user.updatedAt;
-    user.updatePassword('newHash456');
-
-    expect(user.passwordHash).toBe('newHash456');
-    expect(user.updatedAt.getTime()).toBeGreaterThanOrEqual(
-      previousUpdatedAt.getTime(),
-    );
-  });
-
   describe('promoteTo (UC-17, BR-R03)', () => {
     function makeUser(role: UserRole): User {
       return new User({
         email: 'promotable@example.com',
-        passwordHash: 'hash123',
+        firebaseUid: 'hash123',
         timezone: 'Africa/Tunis',
         role,
       });
@@ -107,7 +90,7 @@ describe('User Domain Entity', () => {
     it('carries a single scalar role, never a collection', () => {
       const user = new User({
         email: 'one@example.com',
-        passwordHash: 'hash123',
+        firebaseUid: 'hash123',
         timezone: 'Africa/Tunis',
         role: UserRole.Teacher,
       });
@@ -120,7 +103,7 @@ describe('User Domain Entity', () => {
     it('replaces the role on promotion rather than adding one', () => {
       const user = new User({
         email: 'one@example.com',
-        passwordHash: 'hash123',
+        firebaseUid: 'hash123',
         timezone: 'Africa/Tunis',
       });
 
@@ -135,7 +118,7 @@ describe('User Domain Entity', () => {
         Object.getPrototypeOf(
           new User({
             email: 'one@example.com',
-            passwordHash: 'hash123',
+            firebaseUid: 'hash123',
             timezone: 'Africa/Tunis',
           }),
         ),
@@ -159,7 +142,7 @@ describe('User Domain Entity', () => {
     it('refuses to promote anyone to Admin, so no second Admin can appear', () => {
       const user = new User({
         email: 'aspirant@example.com',
-        passwordHash: 'hash123',
+        firebaseUid: 'hash123',
         timezone: 'Africa/Tunis',
       });
 
@@ -172,7 +155,7 @@ describe('User Domain Entity', () => {
     it('refuses Admin as a source role, so the Admin cannot demote itself', () => {
       const admin = new User({
         email: 'admin@example.com',
-        passwordHash: 'hash123',
+        firebaseUid: 'hash123',
         timezone: 'Africa/Tunis',
         role: UserRole.Admin,
       });
@@ -190,7 +173,7 @@ describe('User Domain Entity', () => {
       (staffRole) => {
         const staff = new User({
           email: 'staff@example.com',
-          passwordHash: 'hash123',
+          firebaseUid: 'hash123',
           timezone: 'Africa/Tunis',
           role: staffRole,
         });
@@ -213,7 +196,7 @@ describe('User Domain Entity', () => {
     it('overwrites the role in place, keeping no previous value anywhere on the entity', () => {
       const user = new User({
         email: 'historyless@example.com',
-        passwordHash: 'hash123',
+        firebaseUid: 'hash123',
         timezone: 'Africa/Tunis',
       });
 
@@ -236,7 +219,7 @@ describe('User Domain Entity', () => {
     it('carries no history collection — the deliberate absence DQ-07 resolved', () => {
       const user = new User({
         email: 'historyless@example.com',
-        passwordHash: 'hash123',
+        firebaseUid: 'hash123',
         timezone: 'Africa/Tunis',
       });
       const surface = [
@@ -260,7 +243,7 @@ describe('User Domain Entity', () => {
     it('is required at construction, never defaulted by the entity', () => {
       const user = new User({
         email: 'tz@example.com',
-        passwordHash: 'hash123',
+        firebaseUid: 'hash123',
         timezone: 'Pacific/Honolulu',
       });
 
@@ -270,7 +253,7 @@ describe('User Domain Entity', () => {
     it('survives a promotion — changing role never resets the day boundary', () => {
       const user = new User({
         email: 'tz@example.com',
-        passwordHash: 'hash123',
+        firebaseUid: 'hash123',
         timezone: 'Pacific/Honolulu',
       });
 

@@ -14,6 +14,9 @@ import { CoverageIntervalTypeOrmEntity } from './coverage-interval.typeorm-entit
 import { HizbBoundaryTypeOrmEntity } from './hizb-boundary.typeorm-entity';
 
 import { CoverageConcurrencyConflictError } from '../domain/coverage.errors';
+import { CoverageSet } from '../domain/coverage-set';
+import { AyahRange } from '../domain/ayah-range';
+import { MemorizationProgressEngine } from '../domain/memorization-progress-engine';
 
 interface RawAggregatedInterval {
   start_ordinal: number | string;
@@ -74,6 +77,36 @@ export class CoverageRepository implements ICoverageRepository {
       );
 
       await manager.save(CoverageIntervalTypeOrmEntity, intervalEntities);
+    }
+  }
+
+  /** Seed only the progress within the program; old memorization remains a separate baseline. */
+  async seedFromIntervals(
+    membershipId: string,
+    coverage: CoverageSet,
+    hizbRanges: readonly AyahRange[],
+    manager: EntityManager,
+  ): Promise<void> {
+    const coverageId = uuidv7();
+    await manager.insert(MemorizationCoverageTypeOrmEntity, {
+      id: coverageId,
+      membershipId,
+      ahzabCompleted: MemorizationProgressEngine.computeAhzabCompleted(
+        coverage,
+        hizbRanges,
+      ),
+      lastMemorizedOrdinal: null,
+    });
+    if (!coverage.isEmpty) {
+      await manager.insert(
+        CoverageIntervalTypeOrmEntity,
+        coverage.intervals.map((range) => ({
+          id: uuidv7(),
+          coverageId,
+          startOrdinal: range.startOrdinal,
+          endOrdinal: range.endOrdinal,
+        })),
+      );
     }
   }
 

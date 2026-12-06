@@ -105,5 +105,5 @@ export function syncPushSession(): Promise<void> {
   );
 }
 
-// Runs before /auth/logout while the account still has a valid access token.
+// Runs before Firebase sign-out while the account still has a valid access token.
 setPushCleanup(() => pushRegistration.sync(null));

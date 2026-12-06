@@ -1,3 +1,4 @@
+import { signInFixture } from '../shared/firebase-fixtures';
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
 import { HttpStatus, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -6,14 +7,6 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
-import {
-  IPasswordHasher,
-  PASSWORD_HASHER,
-} from '../../src/modules/identity/domain/password-hasher.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import {
   purgeNotificationLog,
@@ -40,10 +33,6 @@ describe('Concurrency hazards (F-TEST-04 / TS §20)', () => {
   const emailDomain = '@test-concurrency.com';
   const groupPrefix = 'F-TEST-04 حلقة';
   const STUDENT_TIMEZONE = 'Africa/Tunis';
-
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
 
   interface TestActor {
     accessToken: string;
@@ -79,10 +68,7 @@ describe('Concurrency hazards (F-TEST-04 / TS §20)', () => {
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(
@@ -174,10 +160,6 @@ describe('Concurrency hazards (F-TEST-04 / TS §20)', () => {
       'DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)',
       [byEmail],
     );
-    await dataSource.query(
-      'DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)',
-      [byEmail],
-    );
     // DBT-17's log holds ON DELETE RESTRICT references to these users:
     // the four event-driven notifications fire from the very requests this
     // suite races, so the rows exist by the time it cleans up.
@@ -197,8 +179,6 @@ describe('Concurrency hazards (F-TEST-04 / TS §20)', () => {
   }
 
   async function registerAndLogin(role: UserRole): Promise<TestActor> {
-    const password = 'Password123!';
-
     // DB-UQ-08: a single Admin exists system-wide; borrow the seeded one, and
     // borrow it only once so the suite does not stack up LOGIN audit rows.
     if (role === UserRole.Admin) {
@@ -210,17 +190,9 @@ describe('Concurrency hazards (F-TEST-04 / TS §20)', () => {
           "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
         );
       if (existing.length > 0) {
-        const hasher = app.get<IPasswordHasher>(PASSWORD_HASHER);
-        await dataSource.query(
-          'UPDATE users SET password_hash = $1 WHERE id = $2',
-          [await hasher.hash(password), existing[0].id],
-        );
-        const login = await request(app.getHttpServer())
-          .post('/api/v1/auth/login')
-          .send({ email: existing[0].email, password })
-          .expect(HttpStatus.OK);
+        const login = await signInFixture(app, existing[0].email);
         borrowedAdmin = {
-          accessToken: login.body.access_token as string,
+          accessToken: login.body.access_token,
           userId: existing[0].id,
         };
         return borrowedAdmin;
@@ -228,23 +200,17 @@ describe('Concurrency hazards (F-TEST-04 / TS §20)', () => {
     }
 
     const email = `${role.toLowerCase()}-${uuidv7()}${emailDomain}`;
-    const registration = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password, timezone: STUDENT_TIMEZONE })
-      .expect(HttpStatus.CREATED);
+    const registration = await signInFixture(app, email, STUDENT_TIMEZONE);
 
-    const userId = registration.body.id as string;
+    const userId = registration.body.id;
     await dataSource.query(
       'UPDATE users SET role = $1, full_name = $2, gender = $3 WHERE id = $4',
       [role, `${role} تجريبي`, 'Male', userId],
     );
 
-    const login = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password })
-      .expect(HttpStatus.OK);
+    const login = await signInFixture(app, email);
 
-    return { accessToken: login.body.access_token as string, userId };
+    return { accessToken: login.body.access_token, userId };
   }
 
   async function createGroup(options: {

@@ -127,6 +127,9 @@ function main() {
   if (!firebase.client?.some((client) => client.client_info?.android_client_info?.package_name === applicationId)) {
     throw new Error('The Firebase file has no Android client matching ANDROID_APPLICATION_ID.');
   }
+  if (!process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || !firebase.client?.some((client) => client.client_info?.android_client_info?.package_name === applicationId && client.oauth_client?.some((oauth) => oauth.client_type === 3 && oauth.client_id === process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID))) {
+    throw new Error('Enable Google sign-in in Firebase, download the updated Android config, and set the matching EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID.');
+  }
   if (!Number.isInteger(versionCode) || versionCode < 1) {
     throw new Error('Set a positive android.versionCode in app.json before building.');
   }

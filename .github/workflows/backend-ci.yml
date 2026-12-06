@@ -143,8 +143,6 @@ jobs:
       DB_NAME: irtaki_test
       DB_USER: irtaki
       DB_PASS: irtaki
-      JWT_ACCESS_SECRET: ci-jwt-access-secret-minimum-32-chars-key
-      JWT_REFRESH_PEPPER: ci-jwt-refresh-pepper-minimum-32-chars-key
     steps:
       - uses: actions/checkout@v4
         with:

@@ -171,10 +171,6 @@ const STAFF_MEMBERSHIP_ASSISTANT_BLOCKED: Record<Role, Cell> = {
   User: '—',
 };
 
-const AUTH_ROW =
-  '`POST /auth/register`, `/login`, `/refresh`, `/logout`, ' +
-  '`/password-reset/*` | ✓ | ✓ | ✓ | ✓ | ✓ (anon. before login)';
-
 const AUTH_CELLS: Record<Role, Cell> = {
   Admin: '✓',
   Teacher: '✓',
@@ -222,57 +218,8 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
   {
     api: 'API-001',
     method: 'POST',
-    path: '/auth/register',
-    matrixRow: AUTH_ROW,
-    cells: AUTH_CELLS,
-    scope: 'none',
-    successStatus: 201,
-    isPublic: true,
-  },
-  {
-    api: 'API-002',
-    method: 'POST',
-    path: '/auth/login',
-    matrixRow: AUTH_ROW,
-    cells: AUTH_CELLS,
-    scope: 'none',
-    successStatus: 200,
-    isPublic: true,
-  },
-  {
-    api: 'API-003',
-    method: 'POST',
-    path: '/auth/refresh',
-    matrixRow: AUTH_ROW,
-    cells: AUTH_CELLS,
-    scope: 'none',
-    successStatus: 200,
-    isPublic: true,
-  },
-  {
-    api: 'API-004',
-    method: 'POST',
-    path: '/auth/logout',
-    matrixRow: AUTH_ROW,
-    cells: AUTH_CELLS,
-    scope: 'own',
-    successStatus: 204,
-  },
-  {
-    api: 'API-005',
-    method: 'POST',
-    path: '/auth/password-reset/request',
-    matrixRow: AUTH_ROW,
-    cells: AUTH_CELLS,
-    scope: 'none',
-    successStatus: 202,
-    isPublic: true,
-  },
-  {
-    api: 'API-006',
-    method: 'POST',
-    path: '/auth/password-reset/confirm',
-    matrixRow: AUTH_ROW,
+    path: '/auth/google',
+    matrixRow: '`POST /auth/google` | ✓ | ✓ | ✓ | ✓ | ✓ (anon. before login)',
     cells: AUTH_CELLS,
     scope: 'none',
     successStatus: 200,

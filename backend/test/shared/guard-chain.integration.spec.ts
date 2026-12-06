@@ -1,15 +1,10 @@
+import { signInFixture } from './firebase-fixtures';
 import { HttpStatus, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
-import {
-  MAILER,
-  IMailer,
-} from '../../src/modules/identity/domain/mailer.interface';
-import { RegisterResponseDto } from '../../src/modules/identity/application/register/register-response.dto';
-import { LoginResponseDto } from '../../src/modules/identity/application/login/login-response.dto';
 import { MeResponseDto } from '../../src/modules/identity/application/me/me-response.dto';
 import { ErrorEnvelope } from '../../src/shared/filters/http-exception.filter';
 import { stopScheduledJobs } from '../shared/scheduled-jobs';
@@ -18,17 +13,10 @@ describe('Global Guard Chain (AuthGuard -> RolesGuard -> ScopeGuard)', () => {
   let app: INestApplication<App>;
   let dataSource: DataSource;
 
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
-
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(
@@ -55,9 +43,6 @@ describe('Global Guard Chain (AuthGuard -> RolesGuard -> ScopeGuard)', () => {
         "DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@test-guard-chain.com')",
       );
       await dataSource.query(
-        "DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-guard-chain.com')",
-      );
-      await dataSource.query(
         "DELETE FROM users WHERE email LIKE '%@test-guard-chain.com'",
       );
     }
@@ -65,47 +50,26 @@ describe('Global Guard Chain (AuthGuard -> RolesGuard -> ScopeGuard)', () => {
   });
 
   describe('Public Routes Bypass (@Public())', () => {
-    it('allows access to POST /api/v1/auth/register without an Authorization header', async () => {
+    it('allows access to POST /api/v1/auth/google without an Authorization header', async () => {
       const email = `guard-public-reg-${Date.now()}@test-guard-chain.com`;
-      const res = await request(app.getHttpServer())
-        .post('/api/v1/auth/register')
-        .send({
-          email,
-          password: 'Password123!',
-          timezone: 'Africa/Tunis',
-        })
-        .expect(HttpStatus.CREATED);
+      const res = await signInFixture(app, email, 'Africa/Tunis');
 
-      const body = res.body as RegisterResponseDto;
+      const body = res.body;
       expect(body.id).toBeDefined();
       expect(body.email).toBe(email);
     });
 
-    it('allows access to POST /api/v1/auth/login without an Authorization header', async () => {
+    it('allows access to POST /api/v1/auth/google without an Authorization header', async () => {
       const email = `guard-public-log-${Date.now()}@test-guard-chain.com`;
 
       // First register
-      await request(app.getHttpServer())
-        .post('/api/v1/auth/register')
-        .send({
-          email,
-          password: 'Password123!',
-          timezone: 'Africa/Tunis',
-        })
-        .expect(HttpStatus.CREATED);
+      await signInFixture(app, email, 'Africa/Tunis');
 
       // Now login without Authorization header
-      const res = await request(app.getHttpServer())
-        .post('/api/v1/auth/login')
-        .send({
-          email,
-          password: 'Password123!',
-        })
-        .expect(HttpStatus.OK);
+      const res = await signInFixture(app, email);
 
-      const body = res.body as LoginResponseDto;
+      const body = res.body;
       expect(body.access_token).toBeDefined();
-      expect(body.refresh_token).toBeDefined();
     });
   });
 
@@ -123,26 +87,13 @@ describe('Global Guard Chain (AuthGuard -> RolesGuard -> ScopeGuard)', () => {
     it('returns 200 when authenticated user accesses GET /api/v1/me (passes AuthGuard, RolesGuard, ScopeGuard)', async () => {
       const email = `guard-me-${Date.now()}@test-guard-chain.com`;
 
-      const regRes = await request(app.getHttpServer())
-        .post('/api/v1/auth/register')
-        .send({
-          email,
-          password: 'Password123!',
-          timezone: 'Africa/Tunis',
-        })
-        .expect(HttpStatus.CREATED);
+      const regRes = await signInFixture(app, email, 'Africa/Tunis');
 
-      const regBody = regRes.body as RegisterResponseDto;
+      const regBody = regRes.body;
 
-      const loginRes = await request(app.getHttpServer())
-        .post('/api/v1/auth/login')
-        .send({
-          email,
-          password: 'Password123!',
-        })
-        .expect(HttpStatus.OK);
+      const loginRes = await signInFixture(app, email);
 
-      const loginBody = loginRes.body as LoginResponseDto;
+      const loginBody = loginRes.body;
 
       const res = await request(app.getHttpServer())
         .get('/api/v1/me')

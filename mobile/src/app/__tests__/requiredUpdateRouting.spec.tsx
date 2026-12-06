@@ -1,7 +1,8 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react-native';
 import { useRequiredUpdate } from '@/shared/updates/use-required-update';
-import { refreshAccessToken } from '@/shared/api/client';
+import { restoreFirebaseToken } from '@/shared/auth/firebase-session';
+import { request } from '@/shared/api/client';
 import RootLayout from '../_layout';
 
 jest.mock('@/global.css', () => ({}));
@@ -21,7 +22,10 @@ jest.mock('@expo-google-fonts/noto-sans-arabic', () => ({
   useFonts: () => [true, null],
 }));
 jest.mock('@/shared/config/rtl', () => ({ enforceRTL: jest.fn() }));
-jest.mock('@/shared/api/client', () => ({ refreshAccessToken: jest.fn() }));
+jest.mock('@/shared/auth/firebase-session', () => ({
+  restoreFirebaseToken: jest.fn(),
+}));
+jest.mock('@/shared/api/client', () => ({ request: jest.fn() }));
 jest.mock('@/shared/updates/use-required-update', () => ({
   useRequiredUpdate: jest.fn(),
 }));
@@ -35,21 +39,27 @@ jest.mock('@/features/notifications/components/PushNotifications', () => ({
 
 it('does not mount routes or restore a session until the Android policy permits access', async () => {
   const status = jest.mocked(useRequiredUpdate);
+  jest.mocked(restoreFirebaseToken).mockResolvedValue('review-test-token');
+  jest.mocked(request).mockResolvedValue({ id: 'test-user', role: 'User' });
   status.mockReturnValue('checking');
   const { rerender } = render(<RootLayout />);
   expect(screen.queryByText('app-navigator')).toBeNull();
-  expect(refreshAccessToken).not.toHaveBeenCalled();
+  expect(restoreFirebaseToken).not.toHaveBeenCalled();
 
   status.mockReturnValue('required');
   rerender(<RootLayout />);
   expect(screen.getByText('required-update')).toBeTruthy();
   expect(screen.queryByText('app-navigator')).toBeNull();
-  expect(refreshAccessToken).not.toHaveBeenCalled();
+  expect(restoreFirebaseToken).not.toHaveBeenCalled();
 
   status.mockReturnValue('allowed');
   rerender(<RootLayout />);
-  await waitFor(() => expect(refreshAccessToken).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(restoreFirebaseToken).toHaveBeenCalledTimes(1));
   expect(await screen.findByText('app-navigator')).toBeTruthy();
+  expect(request).toHaveBeenCalledWith('/me', {
+    skipAuth: true,
+    headers: { Authorization: 'Bearer review-test-token' },
+  });
   expect(screen.queryByText('required-update')).toBeNull();
 
   status.mockReturnValue('required');

@@ -24,8 +24,6 @@ jest.mock('@/shared/auth/authStore', () => {
   );
   return {
     ...original,
-    getStoredRefreshToken: jest.fn(),
-    deleteStoredRefreshToken: jest.fn(),
   };
 });
 
@@ -264,9 +262,6 @@ describe('AssistantTabs (SCR-17 Assistant Home)', () => {
     jest
       .spyOn(dashboardApi, 'getMyDashboard')
       .mockResolvedValue({ pending_request_count: 0, groups: [] });
-    (authStore.getStoredRefreshToken as jest.Mock).mockResolvedValue(
-      'sample-refresh-token',
-    );
     (authApi.logoutUser as jest.Mock).mockResolvedValue(undefined);
 
     render(<AssistantTabs />);
@@ -275,8 +270,7 @@ describe('AssistantTabs (SCR-17 Assistant Home)', () => {
     fireEvent.press(screen.getByTestId('logout-button'));
 
     await waitFor(() => {
-      expect(authApi.logoutUser).toHaveBeenCalledWith('sample-refresh-token');
-      expect(authStore.deleteStoredRefreshToken).toHaveBeenCalled();
+      expect(authApi.logoutUser).toHaveBeenCalledWith();
     });
   });
 });

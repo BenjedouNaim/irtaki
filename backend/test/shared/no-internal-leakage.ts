@@ -101,14 +101,13 @@ const POSTGRES_SIGNATURES: LeakSignature[] = [
 ];
 
 /**
- * Every table in this schema (DBD's 18 + `auth_tokens` DBT-19 + TypeORM's
- * own `migrations`). Used to recognise Postgres' default constraint names
+ * Every table in the current schema, including onboarding and TypeORM's
+ * own `migrations`. Used to recognise Postgres' default constraint names
  * (`<table>_<column>_key`, `<table>_pkey`, …) precisely, so a legitimate
  * response field that merely ends in `_key` can never be mistaken for one.
  */
 const TABLE_NAMES = [
   'audit_entries',
-  'auth_tokens',
   'coverage_intervals',
   'daily_reports',
   'device_tokens',
@@ -122,8 +121,10 @@ const TABLE_NAMES = [
   'notification_categories',
   'notification_log',
   'notification_preferences',
+  'onboarding_registrations',
   'payment_records',
   'reference_data_version',
+  'student_roster_links',
   'surahs',
   'users',
   'weekly_reports',

@@ -19,11 +19,6 @@ import { ProgressSection } from '@/features/progress/components/ProgressSection'
 import { PaymentScreen } from '@/features/payments/screens/PaymentScreen';
 import { PerformanceSection } from '@/features/performance/components/PerformanceSection';
 import { logoutUser } from '@/shared/api/auth.client';
-import {
-  useAuthStore,
-  getStoredRefreshToken,
-  deleteStoredRefreshToken,
-} from '@/shared/auth/authStore';
 import { typography } from '@/shared/theme/typography';
 import { rowStart } from '@/shared/theme/rtl';
 
@@ -79,15 +74,10 @@ export function StudentTabs({
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      const refreshToken = await getStoredRefreshToken();
-      if (refreshToken) {
-        await logoutUser(refreshToken);
-      }
+      await logoutUser();
     } catch {
       // Best effort logout on API failure
     } finally {
-      await deleteStoredRefreshToken();
-      useAuthStore.getState().clearSession();
       setIsLoggingOut(false);
     }
   };

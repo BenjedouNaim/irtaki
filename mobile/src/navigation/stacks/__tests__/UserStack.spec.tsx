@@ -22,8 +22,6 @@ jest.mock('@/shared/auth/authStore', () => {
   );
   return {
     ...original,
-    getStoredRefreshToken: jest.fn(),
-    deleteStoredRefreshToken: jest.fn(),
   };
 });
 
@@ -212,9 +210,6 @@ describe('UserStack (SCR-05 / F-ENR-02 wired to F-DASH-01)', () => {
       has_pending_request: true,
       pending_request_status: 'Pending',
     });
-    (authStore.getStoredRefreshToken as jest.Mock).mockResolvedValue(
-      'sample-refresh-token',
-    );
     (authApi.logoutUser as jest.Mock).mockResolvedValue(undefined);
 
     render(<UserStack />);
@@ -226,8 +221,7 @@ describe('UserStack (SCR-05 / F-ENR-02 wired to F-DASH-01)', () => {
     fireEvent.press(screen.getByTestId('logout-button'));
 
     await waitFor(() => {
-      expect(authApi.logoutUser).toHaveBeenCalledWith('sample-refresh-token');
-      expect(authStore.deleteStoredRefreshToken).toHaveBeenCalled();
+      expect(authApi.logoutUser).toHaveBeenCalledWith();
     });
   });
 });

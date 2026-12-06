@@ -1,3 +1,4 @@
+import { fixtureToken, signInFixture } from '../shared/firebase-fixtures';
 /**
  * F-TEST-03 — error-envelope leakage (APIS §9.5, SA §24, TS §36).
  *
@@ -34,14 +35,6 @@ import { App } from 'supertest/types';
 import { DataSource, QueryFailedError } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
-import {
-  IPasswordHasher,
-  PASSWORD_HASHER,
-} from '../../src/modules/identity/domain/password-hasher.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import { HttpExceptionFilter } from '../../src/shared/filters/http-exception.filter';
 import { CorrelationIdMiddleware } from '../../src/shared/middleware/correlation-id.middleware';
@@ -56,7 +49,6 @@ import {
 } from '../shared/scheduled-jobs';
 
 const TEST_EMAIL_DOMAIN = '@test-error-leakage.com';
-const PASSWORD = 'Password123!';
 
 /** The fields `pg` attaches to a driver error, as TypeORM re-exposes them. */
 interface PgDriverError extends Error {
@@ -108,17 +100,10 @@ describe('Error-envelope leakage (F-TEST-03, APIS §9.5 / SA §24 / TS §36)', (
   let app: INestApplication<App>;
   let dataSource: DataSource;
 
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
-
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -144,10 +129,6 @@ describe('Error-envelope leakage (F-TEST-03, APIS §9.5 / SA §24 / TS §36)', (
       'DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)',
       [email],
     );
-    await dataSource.query(
-      'DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)',
-      [email],
-    );
     // DBT-17 holds ON DELETE RESTRICT references to these users.
     await purgeNotificationLog(dataSource);
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [email]);
@@ -158,9 +139,9 @@ describe('Error-envelope leakage (F-TEST-03, APIS §9.5 / SA §24 / TS §36)', (
   ): Promise<{ userId: string; accessToken: string }> {
     const email = `${role.toLowerCase()}-${uuidv7()}${TEST_EMAIL_DOMAIN}`;
     const registration = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password: PASSWORD, timezone: 'Africa/Tunis' })
-      .expect(HttpStatus.CREATED);
+      .post('/api/v1/auth/google')
+      .send({ id_token: fixtureToken(email), timezone: 'Africa/Tunis' })
+      .expect(HttpStatus.OK);
     const userId = (registration.body as { id: string }).id;
     if (role !== UserRole.User) {
       await dataSource.query(
@@ -168,10 +149,7 @@ describe('Error-envelope leakage (F-TEST-03, APIS §9.5 / SA §24 / TS §36)', (
         [role, 'مستخدم اختبار', 'Male', userId],
       );
     }
-    const login = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password: PASSWORD })
-      .expect(HttpStatus.OK);
+    const login = await signInFixture(app, email);
     return {
       userId,
       accessToken: (login.body as { access_token: string }).access_token,
@@ -477,15 +455,12 @@ describe('Error-envelope leakage (F-TEST-03, APIS §9.5 / SA §24 / TS §36)', (
       expectNoInternalLeakage(response);
     });
 
-    it('409 — duplicate registration (DB-UQ-01)', async () => {
+    it('409 — duplicate email with different Firebase UID (DB-UQ-01)', async () => {
       const email = `duplicate-${uuidv7()}${TEST_EMAIL_DOMAIN}`;
-      await request(app.getHttpServer())
-        .post('/api/v1/auth/register')
-        .send({ email, password: PASSWORD, timezone: 'Africa/Tunis' })
-        .expect(HttpStatus.CREATED);
+      await signInFixture(app, email);
       const response = await request(app.getHttpServer())
-        .post('/api/v1/auth/register')
-        .send({ email, password: PASSWORD, timezone: 'Africa/Tunis' })
+        .post('/api/v1/auth/google')
+        .send({ id_token: fixtureToken(email, uuidv7()) })
         .expect(HttpStatus.CONFLICT);
       expectNoInternalLeakage(response);
     });
@@ -502,7 +477,7 @@ describe('Error-envelope leakage (F-TEST-03, APIS §9.5 / SA §24 / TS §36)', (
 
     it('400 — unparseable JSON body', async () => {
       const response = await request(app.getHttpServer())
-        .post('/api/v1/auth/login')
+        .post('/api/v1/auth/google')
         .set('Content-Type', 'application/json')
         .send('{"email": "broken"');
       expect(response.status).toBeGreaterThanOrEqual(400);
@@ -530,25 +505,14 @@ describe('Error-envelope leakage (F-TEST-03, APIS §9.5 / SA §24 / TS §36)', (
 
   // ── 5. the hasher never round-trips a hash to the client ──────────────
 
-  it('never serializes a password hash on any auth response', async () => {
-    const hasher = app.get<IPasswordHasher>(PASSWORD_HASHER);
-    const email = `hash-check-${uuidv7()}${TEST_EMAIL_DOMAIN}`;
-    const registration = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password: PASSWORD, timezone: 'Africa/Tunis' })
-      .expect(HttpStatus.CREATED);
-    const login = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password: PASSWORD })
-      .expect(HttpStatus.OK);
-
-    // TS §16 "Sensitive data exposure": the hash is structurally absent
-    // from every response DTO, not redacted at runtime.
-    const hash = await hasher.hash(PASSWORD);
-    const prefix = hash.slice(0, hash.indexOf('$', 8));
-    for (const body of [registration.body, login.body]) {
-      expect(JSON.stringify(body)).not.toContain(prefix);
-      expect(JSON.stringify(body)).not.toContain('password_hash');
-    }
+  it('never serializes Firebase identity or credentials in auth responses', async () => {
+    const email = `identity-${uuidv7()}${TEST_EMAIL_DOMAIN}`;
+    const token = fixtureToken(email);
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/auth/google')
+      .send({ id_token: token })
+      .expect(200);
+    expect(response.body).not.toHaveProperty('firebase_uid');
+    expect(JSON.stringify(response.body)).not.toContain(token);
   });
 });

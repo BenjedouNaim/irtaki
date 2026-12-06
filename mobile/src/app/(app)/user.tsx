@@ -1,6 +1,6 @@
 import React from 'react';
-import { UserStack } from '@/navigation/stacks/UserStack';
+import { OnboardingGate } from '@/features/onboarding/screens/OnboardingGate';
 
 export default function UserRoute() {
-  return <UserStack />;
+  return <OnboardingGate />;
 }

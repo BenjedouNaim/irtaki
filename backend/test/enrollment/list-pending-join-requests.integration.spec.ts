@@ -1,3 +1,4 @@
+import { signInFixture } from '../shared/firebase-fixtures';
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
 import { HttpStatus, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -6,14 +7,6 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  MAILER,
-  IMailer,
-} from '../../src/modules/identity/domain/mailer.interface';
-import {
-  PASSWORD_HASHER,
-  IPasswordHasher,
-} from '../../src/modules/identity/domain/password-hasher.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import {
   purgeNotificationLog,
@@ -24,17 +17,10 @@ describe('GET /join-requests?status=pending (F-ENR-03 / API-021 Integration)', (
   let app: INestApplication<App>;
   let dataSource: DataSource;
 
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
-
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(
@@ -88,7 +74,7 @@ describe('GET /join-requests?status=pending (F-ENR-03 / API-021 Integration)', (
       DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@test-queue.com');
     `);
     await dataSource.query(`
-      DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-queue.com');
+
     `);
     await dataSource.query(`
       DELETE FROM users WHERE email LIKE '%@test-queue.com';
@@ -101,8 +87,6 @@ describe('GET /join-requests?status=pending (F-ENR-03 / API-021 Integration)', (
     fullName: string | null = null,
     gender: 'Male' | 'Female' | null = null,
   ): Promise<{ accessToken: string; userId: string; userEmail: string }> {
-    const password = 'Password123!';
-
     if (role === UserRole.Admin) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
@@ -112,17 +96,8 @@ describe('GET /join-requests?status=pending (F-ENR-03 / API-021 Integration)', (
       if (existingAdmins.length > 0) {
         const adminId = existingAdmins[0].id;
         const adminEmail = existingAdmins[0].email;
-        const passwordHasher = app.get<IPasswordHasher>(PASSWORD_HASHER);
-        const hash = await passwordHasher.hash(password);
-        await dataSource.query(
-          'UPDATE users SET password_hash = $1 WHERE id = $2',
-          [hash, adminId],
-        );
 
-        const loginRes = await request(app.getHttpServer())
-          .post('/api/v1/auth/login')
-          .send({ email: adminEmail, password })
-          .expect(HttpStatus.OK);
+        const loginRes = await signInFixture(app, adminEmail);
 
         return {
           accessToken: loginRes.body.access_token,
@@ -132,10 +107,7 @@ describe('GET /join-requests?status=pending (F-ENR-03 / API-021 Integration)', (
       }
     }
 
-    const regRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password, timezone: 'Africa/Tunis' })
-      .expect(HttpStatus.CREATED);
+    const regRes = await signInFixture(app, email, 'Africa/Tunis');
 
     const userId = regRes.body.id;
 
@@ -146,10 +118,7 @@ describe('GET /join-requests?status=pending (F-ENR-03 / API-021 Integration)', (
       );
     }
 
-    const loginRes = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password })
-      .expect(HttpStatus.OK);
+    const loginRes = await signInFixture(app, email);
 
     return {
       accessToken: loginRes.body.access_token,

@@ -1,240 +1,92 @@
 import React from 'react';
-import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
 import { LoginScreen } from '../LoginScreen';
+import * as firebase from '@/shared/auth/firebase-session';
 import * as authApi from '@/shared/api/auth.client';
-import { ApiError } from '@/shared/api/types';
 import { useAuthStore } from '@/shared/auth/authStore';
 
-jest.mock('@/shared/api/auth.client');
-jest.mock('@/shared/auth/authStore', () => {
-  const original = jest.requireActual('@/shared/auth/authStore');
-  return {
-    ...original,
-    storeRefreshToken: jest.fn().mockResolvedValue(undefined),
-  };
-});
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('@/shared/auth/firebase-session', () => ({
+  signInWithGoogle: jest.fn(),
+  signOutFirebase: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('@/shared/api/auth.client', () => ({
+  authenticateWithGoogle: jest.fn(),
+}));
 
-describe('LoginScreen (SCR-01)', () => {
+describe('Google sign-in', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useAuthStore.getState().clearSession();
   });
-
-  it('renders email and password inputs, submit button, and app title', async () => {
-    const { getByText, getAllByText, getByTestId } = await render(
-      <LoginScreen />,
-    );
-
-    expect(getByText('ارتقِ')).toBeTruthy();
-    expect(getByText('سجّل الدخول لمتابعة رحلة الحفظ')).toBeTruthy();
-    expect(getAllByText('تسجيل الدخول').length).toBeGreaterThanOrEqual(1);
-    expect(getByTestId('login-email-input')).toBeTruthy();
-    expect(getByTestId('login-password-input')).toBeTruthy();
-    expect(getByTestId('login-submit-button')).toBeTruthy();
-  });
-
-  it('shows error when submitting empty fields', async () => {
-    const { getByTestId, findByText } = await render(<LoginScreen />);
-
-    await act(async () => {
-      fireEvent.press(getByTestId('login-submit-button'));
-    });
-
-    expect(await findByText('البريد الإلكتروني مطلوب')).toBeTruthy();
-    expect(await findByText('كلمة المرور مطلوبة')).toBeTruthy();
-  });
-
-  it('shows error when email format is invalid', async () => {
-    const { getByTestId, findByText } = await render(<LoginScreen />);
-
-    await act(async () => {
-      fireEvent.changeText(getByTestId('login-email-input'), 'invalid-email');
-      fireEvent.changeText(getByTestId('login-password-input'), 'anyPassword');
-    });
-
-    await act(async () => {
-      fireEvent.press(getByTestId('login-submit-button'));
-    });
-
-    expect(await findByText('البريد الإلكتروني غير صالح')).toBeTruthy();
-  });
-
-  it('handles 401 INVALID_CREDENTIALS by showing banner above form and clearing password', async () => {
-    jest.spyOn(authApi, 'loginUser').mockRejectedValueOnce(
-      new ApiError({
-        statusCode: 401,
-        error: 'INVALID_CREDENTIALS',
-        message: 'البريد الإلكتروني أو كلمة المرور غير صحيحة',
-      }),
-    );
-
-    const { getByTestId, findByText } = await render(<LoginScreen />);
-
-    await act(async () => {
-      fireEvent.changeText(
-        getByTestId('login-email-input'),
-        'user@example.com',
-      );
-      fireEvent.changeText(
-        getByTestId('login-password-input'),
-        'WrongPassword123!',
-      );
-    });
-
-    await act(async () => {
-      fireEvent.press(getByTestId('login-submit-button'));
-    });
-
+  it('shows the welcome copy and automatic account creation guidance', () => {
+    render(<LoginScreen />);
+    expect(screen.getByText('أهلاً بك في ارتقِ')).toBeTruthy();
     expect(
-      await findByText('البريد الإلكتروني أو كلمة المرور غير صحيحة'),
+      screen.getByText('تابع الحفظ والمراجعة وتقدّمك في حلقتك.'),
     ).toBeTruthy();
-    // Figma 20:55 — Banner (error tone) with the circle-x glyph, never colour alone
-    expect(getByTestId('login-general-error')).toBeTruthy();
-    expect(getByTestId('login-general-error-icon')).toBeTruthy();
-    expect(getByTestId('login-password-input').props.value).toBe('');
+    expect(
+      screen.getByText('يُنشأ حسابك تلقائياً عند تسجيل الدخول لأول مرة.'),
+    ).toBeTruthy();
+    expect(screen.getAllByTestId('google-sign-in-button')).toHaveLength(1);
   });
-
-  it('handles 422 validation errors from backend', async () => {
-    jest.spyOn(authApi, 'loginUser').mockRejectedValueOnce(
-      new ApiError({
-        statusCode: 422,
-        error: 'VALIDATION_ERROR',
-        message: 'فشل التحقق من صحة البيانات',
-        details: [
-          { field: 'email', message: 'البريد الإلكتروني غير صالح' },
-          { field: 'password', message: 'كلمة المرور مطلوبة' },
-        ],
-      }),
-    );
-
-    const { getByTestId, findByText } = await render(<LoginScreen />);
-
-    await act(async () => {
-      fireEvent.changeText(
-        getByTestId('login-email-input'),
-        'user@example.com',
-      );
-      fireEvent.changeText(getByTestId('login-password-input'), 'Password123!');
-    });
-
-    await act(async () => {
-      fireEvent.press(getByTestId('login-submit-button'));
-    });
-
-    expect(await findByText('البريد الإلكتروني غير صالح')).toBeTruthy();
-    expect(await findByText('كلمة المرور مطلوبة')).toBeTruthy();
-  });
-
-  it('successfully authenticates, stores session, and sets auth state on 200 response', async () => {
-    jest.spyOn(authApi, 'loginUser').mockResolvedValueOnce({
-      id: 'uuid-5678',
-      role: 'Student',
-      full_name: 'سارة أحمد',
-      gender: 'Female',
+  it('uses a single Google sign-in button and establishes the backend role and local user ID', async () => {
+    jest
+      .mocked(firebase.signInWithGoogle)
+      .mockResolvedValue('firebase-id-token');
+    jest.mocked(authApi.authenticateWithGoogle).mockResolvedValue({
+      id: 'local-id',
+      role: 'Teacher',
+      email: 'test@example.com',
       timezone: 'Africa/Tunis',
-      access_token: 'mock-jwt-access-token',
-      refresh_token: 'mock-jwt-refresh-token',
+      full_name: null,
+      gender: null,
     });
-
-    const { getByTestId } = await render(<LoginScreen />);
-
-    await act(async () => {
-      fireEvent.changeText(
-        getByTestId('login-email-input'),
-        'student@example.com',
-      );
-      fireEvent.changeText(
-        getByTestId('login-password-input'),
-        'ValidPassword123!',
-      );
+    const onLoginSuccess = jest.fn();
+    render(<LoginScreen onLoginSuccess={onLoginSuccess} />);
+    fireEvent.press(screen.getByTestId('google-sign-in-button'));
+    await waitFor(() => expect(onLoginSuccess).toHaveBeenCalledWith('Teacher'));
+    expect(authApi.authenticateWithGoogle).toHaveBeenCalledWith(
+      'firebase-id-token',
+    );
+    expect(useAuthStore.getState()).toMatchObject({
+      userId: 'local-id',
+      role: 'Teacher',
+      isAuthenticated: true,
     });
-
-    await act(async () => {
-      fireEvent.press(getByTestId('login-submit-button'));
-    });
-
-    await waitFor(() => {
-      expect(authApi.loginUser).toHaveBeenCalledWith({
-        email: 'student@example.com',
-        password: 'ValidPassword123!',
-      });
-      const state = useAuthStore.getState();
-      expect(state.isAuthenticated).toBe(true);
-      expect(state.accessToken).toBe('mock-jwt-access-token');
-      expect(state.role).toBe('Student');
-    });
+    expect(screen.queryByTestId('login-password-input')).toBeNull();
+    expect(screen.queryByTestId('login-register-link')).toBeNull();
   });
-
-  it('calls onNavigateToRegister when register footer link is pressed', async () => {
-    const onNavigateToRegister = jest.fn();
-    const { getByTestId } = await render(
-      <LoginScreen onNavigateToRegister={onNavigateToRegister} />,
+  it('does not register a user when the Google picker is cancelled', async () => {
+    jest.mocked(firebase.signInWithGoogle).mockResolvedValue(null);
+    render(<LoginScreen />);
+    fireEvent.press(screen.getByTestId('google-sign-in-button'));
+    await waitFor(() =>
+      expect(screen.getByTestId('google-sign-in-button')).not.toBeDisabled(),
     );
-
-    await act(async () => {
-      fireEvent.press(getByTestId('login-register-link'));
-    });
-
-    expect(onNavigateToRegister).toHaveBeenCalledTimes(1);
+    expect(authApi.authenticateWithGoogle).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
-
-  it('calls onNavigateToForgotPassword when forgot password link is pressed', async () => {
-    const onNavigateToForgotPassword = jest.fn();
-    const { getByTestId } = await render(
-      <LoginScreen onNavigateToForgotPassword={onNavigateToForgotPassword} />,
+  it('shows an error and clears the provider session if provisioning fails', async () => {
+    jest
+      .mocked(firebase.signInWithGoogle)
+      .mockResolvedValue('firebase-id-token');
+    jest
+      .mocked(authApi.authenticateWithGoogle)
+      .mockRejectedValue(new Error('offline'));
+    render(<LoginScreen />);
+    fireEvent.press(screen.getByTestId('google-sign-in-button'));
+    await waitFor(() =>
+      expect(screen.getByTestId('login-general-error')).toBeTruthy(),
     );
-
-    await act(async () => {
-      fireEvent.press(getByTestId('login-forgot-password-link'));
-    });
-
-    expect(onNavigateToForgotPassword).toHaveBeenCalledTimes(1);
-  });
-
-  it('displays success banner when successMessage prop is provided', async () => {
-    const { getByTestId, findByText } = await render(
-      <LoginScreen successMessage="تم تغيير كلمة المرور بنجاح" />,
-    );
-
-    expect(await findByText('تم تغيير كلمة المرور بنجاح')).toBeTruthy();
-    expect(getByTestId('login-success-banner')).toBeTruthy();
-  });
-
-  it('masks the password and toggles visibility with the trailing eye control (Figma FormField TrailingIcon)', async () => {
-    const { getByTestId, getByLabelText } = await render(<LoginScreen />);
-
-    const input = getByTestId('login-password-input');
-    expect(input.props.secureTextEntry).toBe(true);
-    expect(input.props.textAlign).toBe('left');
-
-    await act(async () => {
-      fireEvent.press(getByLabelText('إظهار كلمة المرور'));
-    });
-
-    expect(getByTestId('login-password-input').props.secureTextEntry).toBe(
-      false,
-    );
-    expect(getByLabelText('إخفاء كلمة المرور')).toBeTruthy();
-  });
-
-  it('marks the email field focused (brand border) while editing', async () => {
-    const { getByTestId } = await render(<LoginScreen />);
-
-    const input = getByTestId('login-email-input');
-    expect(input.props.className).toContain('border-line ');
-
-    await act(async () => {
-      fireEvent(input, 'focus');
-    });
-    expect(getByTestId('login-email-input').props.className).toContain(
-      'border-line-brand',
-    );
-
-    await act(async () => {
-      fireEvent(input, 'blur');
-    });
-    expect(getByTestId('login-email-input').props.className).not.toContain(
-      'border-line-brand',
-    );
+    expect(firebase.signOutFirebase).toHaveBeenCalled();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ export interface CreateMembershipFromAcceptanceProps {
   id?: string;
   userId: string;
   groupId: string;
-  joinRequestId: string;
+  joinRequestId: string | null;
   /**
    * The accepted applicant's `users.timezone`. `started_at` is a calendar
    * date (DBD: `DATE`, not `TIMESTAMPTZ`), so INV-27 / T-01 make this the
@@ -25,7 +25,7 @@ export interface CreateMembershipFromAcceptanceProps {
  * reported, paid and memorised inside it. The shape enforces three
  * invariants structurally rather than by convention:
  *
- * - **INV-19** — `createFromAcceptance` is the only construction path and
+ * - **INV-19** — `createFromAcceptance` also supports an explicit roster activation (null join request) and is the only construction path and
  *   it always starts `Active` with no history: no coverage, no reports and
  *   no payment cycles carry forward from a prior Membership of the same
  *   User (DEC-C02, BR-40). A rejoining User simply gets a new row.

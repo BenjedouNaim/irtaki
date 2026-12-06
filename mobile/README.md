@@ -14,7 +14,7 @@ directly at `https://irtaki.chrigui.dev/privacy`, without requiring sign-in.
 The account-deletion instructions are at `/privacy#delete-account`.
 Redeploy the web container after changing the page or Nginx configuration.
 
-## Firebase setup
+## Firebase setup (Google Sign-In and FCM)
 
 1. Add Firebase to your existing Google Cloud project if needed.
 2. In Firebase Project settings → Your apps, register an **Android app** using
@@ -24,12 +24,25 @@ Redeploy the web container after changing the page or Nginx configuration.
 4. In Firebase Project settings → Cloud Messaging, upload your Apple APNs
    authentication key for iOS. Configure the corresponding app identifier and
    Push Notifications capability in your Apple Developer account/Xcode signing.
-5. On the machine that builds the native app, supply the settings documented in
+5. Enable the Google provider under Firebase Authentication → Sign-in method.
+   Keep Email/Password disabled. Use standard Firebase Authentication.
+6. Under Project settings → Your apps → Android, register signing certificate
+   SHA-1 and SHA-256 fingerprints for the local debug key, any locally installed
+   release build, and the Google Play **app-signing** key (from Play Console →
+   Setup/App integrity). The upload key is not the Play app-signing key.
+   Local debug builds use the developer-specific `~/.android/debug.keystore`
+   (not the Expo template’s shared key).
+7. Download the refreshed `google-services.json` after enabling Google and
+   adding fingerprints. For iOS development, download the refreshed plist with
+   its OAuth client and reversed client ID. Copy the **Web client ID** from
+   Authentication → Sign-in method → Google → Web SDK configuration.
+8. On the machine that builds the native app, supply the settings documented in
    `.env.example`:
 
 | Variable | Value |
 | --- | --- |
 | `EXPO_PUBLIC_API_BASE_URL` | Reachable backend API URL, including `/api/v1` |
+| `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | Public OAuth web client ID from Firebase |
 | `ANDROID_APPLICATION_ID` | Exact package name registered in Firebase |
 | `IOS_BUNDLE_IDENTIFIER` | Exact bundle identifier registered in Firebase/Apple |
 | `FIREBASE_ANDROID_CONFIG` | Path to `google-services.json` |
@@ -140,6 +153,20 @@ republish the last known-good update or roll back the affected runtime, followed
 by a fix on `main`. Test publishing on an internal Android build before enabling production CI;
 verify rollback before wider store distribution. See the [xprem publishing guide](https://mercure-technologies.gitbook.io/xprem/eoas/publish-an-update).
 
+Only the native Android app is the current sign-in/distribution target. The
+web preview does not perform real sign-in; the iOS App Store policy must be
+reviewed before distributing a Google-only iOS app.
+
+## Onboarding
+
+A new User lands directly in the guided onboarding after Google sign-in. The
+app collects the mandatory profile, international phone (Tunisia default),
+and Quran memorization baselines; program memorization is shown only on the
+existing-student path. Drafts are in memory and not persisted across restarts.
+The shared AyahRangePickerSheet supports direct numeric entry, accelerated
+press-and-hold and surah validation. Android birth date uses the system date picker dialog. Onboarding sheets use Android native-stack form sheets. Matched students go straight to their dashboard;
+new or unmatched registrations see the recorded-registration screen.
+
 ## Local builds without EAS
 
 Use Node 22 and `npm ci` in `mobile/`. React Native Firebase is pinned to 23.5.0
@@ -184,7 +211,8 @@ JDK 21 or 17. Install the Android SDK and set `ANDROID_HOME` for a custom locati
 The final verified upload file is `dist/android/irtaki-<version>-<versionCode>.aab`.
 It verifies the signature and selected upload certificate before replacing an
 existing output, and rejects debug certificates. Back up your keystore outside Git.
-For each subsequent Play upload, increase `expo.android.versionCode` in `app.json`;
+For each subsequent native Play release, increase both `expo.version` and
+`expo.android.versionCode` in `app.json`;
 the command does not increment it automatically.
 
 Set these in your ignored local `.env` (CI can supply private environment secrets):

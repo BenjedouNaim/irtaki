@@ -1,16 +1,12 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-import { HttpStatus, INestApplication } from '@nestjs/common';
+import { signInFixture } from '../shared/firebase-fixtures';
+
+import { INestApplication } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test, TestingModule } from '@nestjs/testing';
-import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import { DailyReportAyahPosition } from '../../src/modules/reports/domain/events/daily-report-submitted.event';
 import { CoverageUpdatedEvent } from '../../src/modules/progress/domain/events/coverage-updated.event';
@@ -55,9 +51,6 @@ describe('DS-05 coverage engine (F-PRG-01 Integration)', () => {
 
   const testEmailDomain = '@test-update-coverage.com';
   const testGroupPrefix = 'F-PRG-01 test group';
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-  };
 
   let hizb: Map<number, HizbRow>;
   let surahs: SurahRow[];
@@ -65,10 +58,7 @@ describe('DS-05 coverage engine (F-PRG-01 Integration)', () => {
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -133,10 +123,6 @@ describe('DS-05 coverage engine (F-PRG-01 Integration)', () => {
       'DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)',
       [`%${testEmailDomain}`],
     );
-    await dataSource.query(
-      'DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)',
-      [`%${testEmailDomain}`],
-    );
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [
       `%${testEmailDomain}`,
     ]);
@@ -144,11 +130,8 @@ describe('DS-05 coverage engine (F-PRG-01 Integration)', () => {
 
   async function registerUser(role: UserRole): Promise<string> {
     const email = `${role.toLowerCase()}-${uuidv7()}${testEmailDomain}`;
-    const registration = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password: 'Password123!', timezone: 'Africa/Tunis' })
-      .expect(HttpStatus.CREATED);
-    const userId = registration.body.id as string;
+    const registration = await signInFixture(app, email, 'Africa/Tunis');
+    const userId = registration.body.id;
     await dataSource.query(
       'UPDATE users SET role = $1, full_name = $2, gender = $3 WHERE id = $4',
       [role, `${role} test user`, 'Male', userId],

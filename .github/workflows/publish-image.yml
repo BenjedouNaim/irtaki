@@ -105,7 +105,7 @@ jobs:
         if: inputs.image == 'backend'
         run: >-
           docker run --rm -e DB_NAME=irtaki_ci_image irtaki-backend:ci
-          node -e "require('./dist/src/database/data-source'); require('argon2');"
+          node -e "require('./dist/src/database/data-source'); require('firebase-admin/app'); require('firebase-admin/auth'); require('firebase-admin/messaging'); require('libphonenumber-js/max');"
 
       - name: Check web server configuration
         if: inputs.image == 'web'
@@ -144,7 +144,7 @@ jobs:
           test "$revision" = "$GITHUB_SHA"
           if [[ "$IMAGE_SUFFIX" == "backend" ]]; then
             docker run --rm -e DB_NAME=irtaki_ci_image "$image" \
-              node -e "require('./dist/src/database/data-source'); require('argon2');"
+              node -e "require('./dist/src/database/data-source'); require('firebase-admin/app'); require('firebase-admin/auth'); require('firebase-admin/messaging'); require('libphonenumber-js/max');"
           else
             docker run --rm "$image" nginx -t
           fi

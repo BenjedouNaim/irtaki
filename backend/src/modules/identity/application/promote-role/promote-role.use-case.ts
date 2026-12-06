@@ -78,6 +78,14 @@ export class PromoteRoleUseCase {
       throw err;
     }
 
+    if (!(await this.userRepository.hasCompletedOnboarding(user.id))) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        error: 'ONBOARDING_REQUIRED',
+        message: 'يجب استكمال التسجيل قبل تغيير دور الحساب',
+      });
+    }
+
     const promoted = await this.userRepository.promoteFromUserRole(
       user.id,
       role,

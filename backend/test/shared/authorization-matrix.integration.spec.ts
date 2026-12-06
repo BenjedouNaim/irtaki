@@ -1,3 +1,4 @@
+import { fixtureToken, signInFixture } from './firebase-fixtures';
 /**
  * F-TEST-02 — the parameterized authorization-matrix suite (TS §36's first
  * row: "Parameterized Supertest suite hitting every endpoint with every
@@ -25,14 +26,6 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
-import {
-  IMailer,
-  MAILER,
-} from '../../src/modules/identity/domain/mailer.interface';
-import {
-  IPasswordHasher,
-  PASSWORD_HASHER,
-} from '../../src/modules/identity/domain/password-hasher.interface';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import { WEEKLY_REPORT_FINALIZATION_CRON } from '../../src/modules/reports/infrastructure/jobs/weekly-report-finalization.job';
 import { ErrorEnvelope } from '../../src/shared/filters/http-exception.filter';
@@ -52,7 +45,7 @@ import { purgeNotificationLog, stopScheduledJobs } from './scheduled-jobs';
 
 const EMAIL_DOMAIN = '@test-authz-matrix.com';
 const GROUP_PREFIX = 'F-TEST-02 authz';
-const PASSWORD = 'Password123!';
+
 const TIMEZONE = 'Africa/Tunis';
 
 /**
@@ -139,13 +132,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
   let dataSource: DataSource;
 
   /** The last password-reset token the (mocked) mailer was handed. */
-  let capturedResetToken = '';
-  const mockMailer: IMailer = {
-    sendPasswordResetEmail: jest.fn((_email: string, token: string) => {
-      capturedResetToken = token;
-      return Promise.resolve();
-    }),
-  };
 
   const today = todayIn(TIMEZONE);
   const todayIsoDay = isoDay(today);
@@ -173,10 +159,7 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(MAILER)
-      .useValue(mockMailer)
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -261,6 +244,10 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
       );
     }
     await dataSource.query(
+      `DELETE FROM onboarding_registrations WHERE user_id IN (${USERS})`,
+      [emailLike],
+    );
+    await dataSource.query(
       `DELETE FROM memberships
        WHERE user_id IN (${USERS}) OR group_id IN (${GROUPS})`,
       both,
@@ -292,7 +279,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
       'notification_log',
       'notification_preferences',
       'device_tokens',
-      'auth_tokens',
     ]) {
       await dataSource.query(
         `DELETE FROM ${table} WHERE user_id IN (${USERS})`,
@@ -315,11 +301,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
     const rows: Array<{ id: string; email: string }> = await dataSource.query(
       "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
     );
-    const hasher = app.get<IPasswordHasher>(PASSWORD_HASHER);
-    await dataSource.query(
-      'UPDATE users SET password_hash = $1 WHERE id = $2',
-      [await hasher.hash(PASSWORD), rows[0].id],
-    );
     const accessToken = await login(rows[0].email);
     return {
       userId: rows[0].id,
@@ -330,19 +311,8 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
   }
 
   async function login(email: string): Promise<string> {
-    const res = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password: PASSWORD })
-      .expect(HttpStatus.OK);
+    const res = await signInFixture(app, email);
     return (res.body as { access_token: string }).access_token;
-  }
-
-  async function refreshTokenFor(email: string): Promise<string> {
-    const res = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password: PASSWORD })
-      .expect(HttpStatus.OK);
-    return (res.body as { refresh_token: string }).refresh_token;
   }
 
   async function register(
@@ -350,10 +320,7 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
     label: string,
   ): Promise<{ userId: string; email: string }> {
     const email = `${label}-${uuidv7()}${EMAIL_DOMAIN}`;
-    const res = await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({ email, password: PASSWORD, timezone: TIMEZONE })
-      .expect(HttpStatus.CREATED);
+    const res = await signInFixture(app, email, TIMEZONE);
     const userId = (res.body as { id: string }).id;
     if (role !== 'User') {
       await dataSource.query(
@@ -603,51 +570,12 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
     switch (api) {
       case 'API-001':
         return {
-          path: '/auth/register',
+          path: '/auth/google',
           body: {
-            email: `reg-${uuidv7()}${EMAIL_DOMAIN}`,
-            password: PASSWORD,
+            id_token: fixtureToken(`reg-${uuidv7()}${EMAIL_DOMAIN}`),
             timezone: TIMEZONE,
           },
         };
-      case 'API-002': {
-        const fresh = await register('User', 'login');
-        return {
-          path: '/auth/login',
-          body: { email: fresh.email, password: PASSWORD },
-        };
-      }
-      case 'API-003': {
-        const fresh = await register('User', 'refresh');
-        return {
-          path: '/auth/refresh',
-          body: { refresh_token: await refreshTokenFor(fresh.email) },
-        };
-      }
-      case 'API-004':
-        return {
-          path: '/auth/logout',
-          body: {
-            refresh_token: await refreshTokenFor(actorFor(role, variant).email),
-          },
-        };
-      case 'API-005': {
-        const fresh = await register('User', 'pwreq');
-        return {
-          path: '/auth/password-reset/request',
-          body: { email: fresh.email },
-        };
-      }
-      case 'API-006': {
-        const fresh = await register('User', 'pwconf');
-        await send('POST', '/auth/password-reset/request', null, {
-          email: fresh.email,
-        }).expect(HttpStatus.ACCEPTED);
-        return {
-          path: '/auth/password-reset/confirm',
-          body: { token: capturedResetToken, new_password: PASSWORD },
-        };
-      }
       case 'API-007':
         return { path: '/me' };
       case 'API-008':
@@ -820,15 +748,21 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
           path: '/me/notification-preferences',
           body: { category: 'N-01', muted: true },
         };
-      case 'API-052':
+      case 'API-052': {
+        const target = allowed
+          ? await register('User', 'promote')
+          : sideA.applicant;
+        if (allowed) {
+          await dataSource.query(
+            `INSERT INTO onboarding_registrations (user_id,existing_student,first_name,last_name,gender,birth_date,phone_number,occupation,country_code,city,old_coverage,program_coverage) VALUES ($1,false,'محمد','التونسي','Male','2000-01-01','+21620123456','طالب','TN','تونس','{}','{}')`,
+            [target.userId],
+          );
+        }
         return {
-          path: `/users/${
-            allowed
-              ? (await register('User', 'promote')).userId
-              : sideA.applicant.userId
-          }/role`,
+          path: `/users/${target.userId}/role`,
           body: { role: 'Teacher' },
         };
+      }
       case 'API-053':
         return { path: '/users' };
       case 'API-054':
@@ -1092,14 +1026,14 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
   // ─────────────────── coverage bookkeeping & anon ─────────────────────
 
   describe('Suite coverage', () => {
-    it('covers all 54 catalogue endpoints × 5 roles = 270 matrix cells', () => {
-      expect(AUTHORIZATION_MATRIX).toHaveLength(54);
+    it('covers all 49 active endpoints × 5 roles = 245 matrix cells', () => {
+      expect(AUTHORIZATION_MATRIX).toHaveLength(49);
       const ids = AUTHORIZATION_MATRIX.map((e) => e.api);
-      expect(new Set(ids).size).toBe(54);
-      for (let n = 1; n <= 54; n += 1) {
+      expect(new Set(ids).size).toBe(49);
+      for (let n = 7; n <= 54; n += 1) {
         expect(ids).toContain(`API-${String(n).padStart(3, '0')}`);
       }
-      expect(AUTHORIZATION_MATRIX.length * ROLES.length).toBe(270);
+      expect(AUTHORIZATION_MATRIX.length * ROLES.length).toBe(245);
     });
 
     it('gives every resource-id route a same-role wrong-scope case, and names the cells that cannot have one', () => {

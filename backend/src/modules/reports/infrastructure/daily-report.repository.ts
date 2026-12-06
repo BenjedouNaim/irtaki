@@ -17,6 +17,7 @@ import { DatedDailyReportSnapshot } from '../domain/weekly-metrics-calculator';
 import { DailyReportTypeOrmEntity } from './daily-report.typeorm-entity';
 
 interface RawTodayContextRow {
+  old_coverage: { startOrdinal: number; endOrdinal: number }[];
   membership_id: string;
   group_id: string;
   lifecycle_state: string;
@@ -207,7 +208,10 @@ export class DailyReportRepository implements IDailyReportRepository {
               g.id            AS group_id,
               g.lifecycle_state,
               g.recitation_day,
-              u.timezone
+              u.timezone,
+              COALESCE((SELECT json_agg(json_build_object('startOrdinal', lower(r), 'endOrdinal', upper(r) - 1))
+                        FROM onboarding_registrations o CROSS JOIN LATERAL unnest(o.old_coverage) r
+                        WHERE o.membership_id = m.id), '[]'::json) AS old_coverage
          FROM memberships m
          JOIN groups g ON g.id = m.group_id
          JOIN users  u ON u.id = m.user_id
@@ -228,6 +232,7 @@ export class DailyReportRepository implements IDailyReportRepository {
       groupLifecycleState: row.lifecycle_state,
       recitationDay: Number(row.recitation_day),
       timezone: row.timezone,
+      oldCoverage: row.old_coverage,
     };
   }
 

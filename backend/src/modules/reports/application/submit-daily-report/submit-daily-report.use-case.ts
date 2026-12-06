@@ -156,6 +156,22 @@ export class SubmitDailyReportUseCase {
       surahs,
     });
 
+    // Old memorization must never become part of the program coverage.
+    const memo = report.memoRange;
+    if (
+      memo &&
+      context.oldCoverage?.some(
+        (r) =>
+          r.startOrdinal <= memo.endOrdinal &&
+          memo.startOrdinal <= r.endOrdinal,
+      )
+    ) {
+      throw new UnprocessableEntityException({
+        error: 'MEMORIZATION_OVERLAP',
+        message: 'نطاق الحفظ يتداخل مع المحفوظ القديم. يرجى تعديل النطاق.',
+      });
+    }
+
     // 7. Single insert.
     let id: string;
     try {

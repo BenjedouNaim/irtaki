@@ -10,13 +10,15 @@ describe('GetMeUseCase', () => {
 
   beforeEach(() => {
     mockUserRepository = {
-      findByEmail: jest.fn(),
+      findByFirebaseUid: jest.fn(),
+      create: jest.fn(),
       findById: jest.fn(),
       findPageByRole: jest.fn(),
       countByRole: jest.fn(),
       save: jest.fn(),
       promoteToStudent: jest.fn(),
       demoteToUser: jest.fn(),
+      hasCompletedOnboarding: jest.fn().mockResolvedValue(true),
       promoteFromUserRole: jest.fn(),
     };
 
@@ -27,7 +29,7 @@ describe('GetMeUseCase', () => {
     const user = new User({
       id: '01912345-6789-7000-8000-000000000001',
       email: 'student@example.com',
-      passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$somehash',
+      firebaseUid: 'fixture:google-user',
       role: UserRole.Student,
       fullName: 'أحمد بن علي',
       gender: 'Male',

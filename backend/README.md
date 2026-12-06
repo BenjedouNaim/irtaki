@@ -1,14 +1,82 @@
-# Irtaki backend — native FCM notifications
+# Irtaki backend — Firebase Authentication and native FCM
 
 The notification transport uses Firebase Admin SDK directly for Android and iOS.
 There is no Expo Push Service endpoint, EAS account, Expo project, or Expo access
 token in the delivery path. Firebase connects to APNs for iOS.
 
+## Authentication
+
+Enable only the **Google** sign-in provider in Firebase Authentication (standard
+Firebase Auth, no Identity Platform upgrade). The mobile SDK owns sign-in,
+session persistence and token renewal. It sends the Firebase ID token to
+`POST /api/v1/auth/google` as `{ id_token, timezone? }`; successful calls return
+the application profile (the same shape as `GET /api/v1/me`). A first sign-in
+creates a local `User`; a repeated sign-in returns the same local UUID and
+current role. Protected requests use the Firebase ID token as a Bearer token.
+No access or refresh tokens are issued by Irtaki. Logout clears the local
+Firebase session and unregisters the device for push; Firebase administrator
+revocation is available if a user's sessions must be invalidated remotely.
+
+The approved pre-launch cutover starts with a **new empty database**.
+The migration deliberately refuses nonempty `users` rather than deleting
+or relinking existing accounts. Run migrations on a new database, not an
+existing production/development data set. This removes `auth_tokens`,
+`password_hash` and `must_change_password`. Do not reuse the old JWT or Mailgun
+configuration.
+
+### Initial reference data and Admin
+
+After migrating the fresh database, seed only the notification categories and
+Quran reference data (no fixture accounts):
+
+```bash
+npm run seed:reference
+# Or in the built API container:
+node dist/seed/run-seed.js --reference-only
+```
+
+
+After the intended administrator has authenticated with Google, copy their UID
+from Firebase Console → Authentication → Users. On the backend host, with the
+correct environment and database explicitly selected, run:
+
+```bash
+npm run seed:admin -- <firebase-uid>
+# In the built API container (no dev dependencies):
+node dist/seed/provision-admin.js <firebase-uid>
+```
+
+This verifies that the Firebase account is enabled and Google-backed, and
+provisions the single Admin at installation. If the account has already signed
+into Irtaki, its local role must still be User. A different existing Admin
+causes the operation to refuse. Never run the development fixture seed against
+production. Firebase console IAM access does not confer application Admin access.
+
+## Onboarding (existing students and registrations)
+
+After Google sign-in, a new User completes `GET /api/v1/onboarding` (status),
+`POST /api/v1/onboarding/check-phone` (existing-student phone claim precheck),
+and `POST /api/v1/onboarding` (final profile and coverage submission). The
+phone-check response deliberately does not reveal if an unclaimed roster number
+exists or disclose its group. The final transaction claims an eligible roster
+entry, creates the membership, sets the role, and seeds program coverage, or
+stores a registration for administrative follow-up. The profile and the two
+non-overlapping initial coverage sets live in `onboarding_registrations`;
+`student_roster_links` holds the canonical E.164 phone-to-group mapping and
+permanent claimant. Both tables are installed by the onboarding migration.
+
+Onboarding does not import the CSV or seed roster data. Use a separately
+reviewed import when real group IDs are established. Until then, unmatched
+registrations remain Users. Registration and profile completion are required
+before staff promotion. The center intentionally chose phone matching without
+ownership verification; the deployment review should explicitly account for
+that trust assumption. No new notification or payment rule is implemented.
+
 ## Deployment environment
 
 Update the deployment environment using `backend/.env.example`; do not deploy
-its development database/JWT defaults as production secrets. Existing database,
-authentication, timezone, and monitoring settings still apply.
+its development database defaults as production secrets. Existing database,
+timezone, and monitoring settings still apply.
 
 Set `FCM_SERVICE_ACCOUNT_JSON` to the **complete JSON content** of the Firebase
 service-account key, not its path and not `google-services.json`. In Coolify's
@@ -18,7 +86,9 @@ literal `\n` escapes inside `private_key`. Never use `EXPO_PUBLIC_*` for this ke
 
 Enable Firebase Cloud Messaging API v1 in the same Google Cloud/Firebase project.
 The service account needs permission to send FCM messages (Firebase Cloud
-Messaging API Admin is the dedicated role). For iOS, upload an Apple APNs
+Messaging API Admin is the dedicated role) and read Firebase Authentication
+users (Firebase Authentication Viewer), so the backend can verify token
+revocation and disabled accounts. For iOS, upload an Apple APNs
 authentication key in Firebase Project settings → Cloud Messaging → iOS app
 configuration. The backend uses the same service-account configuration for both
 platforms; no separate backend APNs sender or Apple key is needed.
@@ -146,15 +216,9 @@ $ NODE_ENV=test DB_NAME=irtaki_test npm run seed
 $ NODE_ENV=test DB_NAME=irtaki_test npm run test:e2e
 ```
 
-`test/jest-e2e.json` raises `testTimeout` to 30s. Jest's 5s default is not
-enough here and the shortfall is real work, not a hang: passwords are hashed
-with argon2id at 64 MB / 3 iterations (`Argon2PasswordHasher`, and TS §4's
-choice of argon2id over bcrypt is deliberate), so every fixture user a spec
-registers costs a few hundred milliseconds, and a spec that seeds staff, a
-group and a roster registers several. At the 5s default those specs failed with
-"Exceeded timeout" on a loaded machine while passing on an idle one — a flaky
-gate rather than a real signal, which matters now that `backend-integration`
-runs this suite on every pull request.
+Integration tests mock only the external Firebase identity verifier; protected
+API requests and authorization still run against real PostgreSQL. The fixture
+seed uses synthetic Firebase UIDs that cannot authenticate in production.
 
 ## Deployment
 

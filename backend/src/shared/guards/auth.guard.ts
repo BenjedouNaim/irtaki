@@ -1,93 +1,57 @@
 import {
   CanActivate,
   ExecutionContext,
+  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
-
-interface JwtPayload {
-  sub: string;
-  email: string;
-  role: string;
-}
+import {
+  FIREBASE_IDENTITY,
+  type IFirebaseIdentity,
+} from '../../modules/identity/domain/firebase-identity.interface';
+import {
+  USER_REPOSITORY,
+  type IUserRepository,
+} from '../../modules/identity/domain/user.repository.interface';
 
 interface AuthenticatedRequest extends Request {
-  user?: {
-    id: string;
-    email: string;
-    role: string;
-  };
+  user?: { id: string; email: string; role: string };
 }
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  private readonly accessSecret: string;
-
   constructor(
-    protected readonly reflector?: Reflector,
-    private readonly jwtService?: JwtService,
-    private readonly configService?: ConfigService,
-  ) {
-    this.accessSecret =
-      this.configService?.get<string>('JWT_ACCESS_SECRET') ||
-      process.env.JWT_ACCESS_SECRET ||
-      'dev-secret-key-must-be-changed-in-prod-min-32-chars';
-  }
+    private readonly reflector: Reflector,
+    @Inject(FIREBASE_IDENTITY) private readonly identity: IFirebaseIdentity,
+    @Inject(USER_REPOSITORY) private readonly users: IUserRepository,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    if (this.reflector) {
-      const isPublic = this.reflector.getAllAndOverride<boolean>(
-        IS_PUBLIC_KEY,
-        [context.getHandler(), context.getClass()],
-      );
-      if (isPublic) {
-        return true;
-      }
-    }
-
-    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const authHeader = request.headers.authorization;
-
-    if (!authHeader) {
-      throw new UnauthorizedException({
-        statusCode: 401,
-        error: 'TOKEN_EXPIRED',
-        message: 'انتهت صلاحية الجلسة أو الرمز غير صالح',
-      });
-    }
-
-    const [type, token] = authHeader.split(' ');
-    if (type !== 'Bearer' || !token) {
-      throw new UnauthorizedException({
-        statusCode: 401,
-        error: 'TOKEN_EXPIRED',
-        message: 'انتهت صلاحية الجلسة أو الرمز غير صالح',
-      });
-    }
-
-    try {
-      if (this.jwtService) {
-        const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-          secret: this.accessSecret,
-        });
-        request.user = {
-          id: payload.sub,
-          email: payload.email,
-          role: payload.role,
-        };
-      }
+    if (
+      this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ])
+    )
       return true;
-    } catch {
-      throw new UnauthorizedException({
-        statusCode: 401,
-        error: 'TOKEN_EXPIRED',
-        message: 'انتهت صلاحية الجلسة أو الرمز غير صالح',
-      });
-    }
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const match = /^Bearer ([^\s]+)$/.exec(request.headers.authorization || '');
+    if (!match) throw this.unauthorized();
+    const identity = await this.identity.verify(match[1]);
+    const user = await this.users.findByFirebaseUid(identity.uid);
+    if (!user) throw this.unauthorized();
+    request.user = { id: user.id, email: user.email, role: user.role };
+    return true;
+  }
+
+  private unauthorized(): UnauthorizedException {
+    return new UnauthorizedException({
+      statusCode: 401,
+      error: 'TOKEN_EXPIRED',
+      message: 'انتهت صلاحية الجلسة أو الرمز غير صالح',
+    });
   }
 }

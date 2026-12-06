@@ -17,11 +17,6 @@ import { useDashboard } from '@/features/dashboard/hooks/useDashboard';
 import { useMe } from '@/features/dashboard/hooks/useMe';
 import { describeDashboardError } from '@/features/dashboard/utils/dashboardCopy';
 import { AssistantSummaryTiles } from '@/features/dashboard/components/AssistantSummaryTiles';
-import {
-  useAuthStore,
-  getStoredRefreshToken,
-  deleteStoredRefreshToken,
-} from '@/shared/auth/authStore';
 
 /** UF §23 "Assistant with no groups — No groups assigned yet". */
 const EMPTY_MESSAGE = 'لم تُسند إليك أي مجموعة بعد — الإسناد من صلاحيات المدير';
@@ -81,15 +76,10 @@ export function AssistantTabs() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      const refreshToken = await getStoredRefreshToken();
-      if (refreshToken) {
-        await logoutUser(refreshToken);
-      }
+      await logoutUser();
     } catch {
       // Best effort logout on API failure
     } finally {
-      await deleteStoredRefreshToken();
-      useAuthStore.getState().clearSession();
       setIsLoggingOut(false);
     }
   };
