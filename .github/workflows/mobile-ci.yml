@@ -140,6 +140,7 @@ jobs:
       NODE_ENV: production
       EXPO_NO_DOTENV: '1'
       EXPO_PUBLIC_API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL }}
+      EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
       ANDROID_APPLICATION_ID: com.irtaki.app
       XPREM_APP_ID: ${{ vars.XPREM_APP_ID }}
       RELEASE_CHANNEL: production
@@ -159,6 +160,7 @@ jobs:
           test -n "$XPREM_APP_ID" || { echo 'Missing XPREM_APP_ID'; exit 1; }
           test -n "$XPREM_CERTIFICATE_PEM" || { echo 'Missing XPREM_CERTIFICATE_PEM'; exit 1; }
           test -n "$EXPO_PUBLIC_API_BASE_URL" || { echo 'Missing EXPO_PUBLIC_API_BASE_URL'; exit 1; }
+          test -n "$EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID" || { echo 'Missing EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID'; exit 1; }
           XPREM_CERTIFICATE_PATH="$RUNNER_TEMP/xprem-signing-certificate.pem"
           printf '%s\n' "$XPREM_CERTIFICATE_PEM" > "$XPREM_CERTIFICATE_PATH"
           openssl x509 -in "$XPREM_CERTIFICATE_PATH" -checkend 0 -noout
