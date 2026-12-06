@@ -24,6 +24,9 @@ import { restoreFirebaseToken } from '@/shared/auth/firebase-session';
 import { request } from '@/shared/api/client';
 import type { MeResponse } from '@/shared/api/me.client';
 import { useAuthStore } from '@/shared/auth';
+import { useRequiredUpdate } from '@/shared/updates/use-required-update';
+import { useImmediateOtaUpdate } from '@/shared/updates/use-immediate-ota-update';
+import { RequiredUpdateScreen } from '@/shared/updates/required-update-screen';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -38,7 +41,10 @@ const queryClient = new QueryClient({
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+  const updateStatus = useRequiredUpdate();
+  useImmediateOtaUpdate(updateStatus === 'allowed');
   const [authHydrated, setAuthHydrated] = React.useState(false);
+  const authRestorationStarted = React.useRef(false);
 
   // Noto Sans Arabic Regular/Medium/SemiBold — the Figma type scale. If the
   // fonts fail to load the app still renders with the platform fallback.
@@ -62,6 +68,8 @@ export default function RootLayout() {
   );
 
   useEffect(() => {
+    if (updateStatus !== 'allowed' || authRestorationStarted.current) return;
+    authRestorationStarted.current = true;
     async function restoreSession() {
       try {
         const token = await restoreFirebaseToken();
@@ -80,15 +88,27 @@ export default function RootLayout() {
       }
     }
     void restoreSession();
-  }, []);
+  }, [updateStatus]);
 
   useEffect(() => {
-    if ((fontsLoaded || fontError) && authHydrated) {
+    if (
+      (fontsLoaded || fontError) &&
+      (updateStatus === 'required' ||
+        (updateStatus === 'allowed' && authHydrated))
+    ) {
       SplashScreen.hideAsync();
     }
-  }, [fontsLoaded, fontError, authHydrated]);
+  }, [fontsLoaded, fontError, authHydrated, updateStatus]);
 
-  if ((!fontsLoaded && !fontError) || !authHydrated) {
+  if ((!fontsLoaded && !fontError) || updateStatus === 'checking') {
+    return null;
+  }
+
+  if (updateStatus === 'required') {
+    return <RequiredUpdateScreen />;
+  }
+
+  if (!authHydrated) {
     return null;
   }
 

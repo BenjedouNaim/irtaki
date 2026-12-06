@@ -1,4 +1,5 @@
 import React from 'react';
+import { View } from 'react-native';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { Button } from '../Button';
 
@@ -20,6 +21,19 @@ describe('Button', () => {
     await render(<Button label="تحميل" onPress={onPressMock} loading />);
     expect(screen.getByTestId('button-loading-indicator')).toBeTruthy();
     expect(screen.queryByText('تحميل')).toBeNull();
+  });
+
+  it('renders an optional trailing icon without changing the loading state', () => {
+    const props = {
+      label: 'تحديث التطبيق',
+      onPress: jest.fn(),
+      trailingIcon: <View testID="trailing-icon" />,
+    };
+    const { rerender } = render(<Button {...props} />);
+    expect(screen.getByTestId('trailing-icon')).toBeTruthy();
+    rerender(<Button {...props} loading />);
+    expect(screen.queryByTestId('trailing-icon')).toBeNull();
+    expect(screen.getByTestId('button-loading-indicator')).toBeTruthy();
   });
 
   it('does not trigger onPress when disabled', async () => {

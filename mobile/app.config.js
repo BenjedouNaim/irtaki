@@ -1,3 +1,6 @@
+const { existsSync } = require('node:fs');
+const { resolve, relative } = require('node:path');
+
 /** Firebase files and application identifiers belong to the app's Firebase registrations. */
 module.exports = ({ config }) => {
   const androidId = process.env.ANDROID_APPLICATION_ID;
@@ -5,8 +8,41 @@ module.exports = ({ config }) => {
   const androidFile = process.env.FIREBASE_ANDROID_CONFIG;
   const iosFile = process.env.FIREBASE_IOS_CONFIG;
   const firebaseConfigured = Boolean(androidFile || iosFile);
+  const otaAppId = process.env.XPREM_APP_ID;
+  const otaCertificate = process.env.XPREM_CERTIFICATE_PATH;
+  if (Boolean(otaAppId) !== Boolean(otaCertificate)) {
+    throw new Error(
+      'Set both XPREM_APP_ID and XPREM_CERTIFICATE_PATH to enable signed OTA.',
+    );
+  }
+  if (otaCertificate && !existsSync(resolve(__dirname, otaCertificate))) {
+    throw new Error(
+      'XPREM_CERTIFICATE_PATH must point to the public xprem signing certificate.',
+    );
+  }
   return {
     ...config,
+    // Keep the runtime tied to the store version. CI requires a version bump
+    // for changes to native build inputs, so incompatible bundles cannot match.
+    runtimeVersion: config.version,
+    updates: otaAppId
+      ? {
+          enabled: true,
+          url: 'https://ota.irtaki.chrigui.dev/manifest',
+          codeSigningCertificate: relative(
+            __dirname,
+            resolve(__dirname, otaCertificate),
+          ),
+          codeSigningMetadata: { keyid: 'main', alg: 'rsa-v1_5-sha256' },
+          requestHeaders: {
+            'expo-app-id': otaAppId,
+            'expo-channel-name': 'production',
+            'xprem-branch': '',
+          },
+          checkAutomatically: 'ON_ERROR_RECOVERY',
+          fallbackToCacheTimeout: 0,
+        }
+      : { enabled: false },
     android: {
       ...config.android,
       ...(androidId ? { package: androidId } : {}),
@@ -32,6 +68,7 @@ module.exports = ({ config }) => {
           (Array.isArray(plugin) ? plugin[0] : plugin) !==
           'expo-build-properties',
       ),
+      'expo-updates',
       ['expo-notifications', { defaultChannel: 'irtaki' }],
       ...(firebaseConfigured
         ? ['@react-native-firebase/app', '@react-native-google-signin/google-signin']
