@@ -63,6 +63,16 @@ Only the native Android app is the current sign-in/distribution target. The
 web preview does not perform real sign-in; the iOS App Store policy must be
 reviewed before distributing a Google-only iOS app.
 
+## Onboarding
+
+A new User lands directly in the guided onboarding after Google sign-in. The
+app collects the mandatory profile, international phone (Tunisia default),
+and Quran memorization baselines; program memorization is shown only on the
+existing-student path. Drafts are in memory and not persisted across restarts.
+The shared AyahRangePickerSheet supports direct numeric entry, accelerated
+press-and-hold and surah validation. Android birth date uses the system date picker dialog. Onboarding sheets use Android native-stack form sheets. Matched students go straight to their dashboard;
+new or unmatched registrations see the recorded-registration screen.
+
 ## Local builds without EAS
 
 Use Node 22 and `npm ci` in `mobile/`. React Native Firebase is pinned to 23.5.0

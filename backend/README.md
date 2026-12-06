@@ -52,6 +52,26 @@ into Irtaki, its local role must still be User. A different existing Admin
 causes the operation to refuse. Never run the development fixture seed against
 production. Firebase console IAM access does not confer application Admin access.
 
+## Onboarding (existing students and registrations)
+
+After Google sign-in, a new User completes `GET /api/v1/onboarding` (status),
+`POST /api/v1/onboarding/check-phone` (existing-student phone claim precheck),
+and `POST /api/v1/onboarding` (final profile and coverage submission). The
+phone-check response deliberately does not reveal if an unclaimed roster number
+exists or disclose its group. The final transaction claims an eligible roster
+entry, creates the membership, sets the role, and seeds program coverage, or
+stores a registration for administrative follow-up. The profile and the two
+non-overlapping initial coverage sets live in `onboarding_registrations`;
+`student_roster_links` holds the canonical E.164 phone-to-group mapping and
+permanent claimant. Both tables are installed by the onboarding migration.
+
+Onboarding does not import the CSV or seed roster data. Use a separately
+reviewed import when real group IDs are established. Until then, unmatched
+registrations remain Users. Registration and profile completion are required
+before staff promotion. The center intentionally chose phone matching without
+ownership verification; the deployment review should explicitly account for
+that trust assumption. No new notification or payment rule is implemented.
+
 ## Deployment environment
 
 Update the deployment environment using `backend/.env.example`; do not deploy

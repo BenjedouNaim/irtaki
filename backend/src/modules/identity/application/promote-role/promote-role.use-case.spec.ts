@@ -38,6 +38,7 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
       save: jest.fn(),
       promoteToStudent: jest.fn(),
       demoteToUser: jest.fn(),
+      hasCompletedOnboarding: jest.fn().mockResolvedValue(true),
       promoteFromUserRole: jest.fn(),
     };
     useCase = new PromoteRoleUseCase(userRepository);
@@ -66,7 +67,7 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
     },
   );
 
-  it('returns full_name null when the target has no name yet', async () => {
+  it('requires completed onboarding before promotion', async () => {
     const user = new User({
       id: TARGET_ID,
       email: 'target@example.com',
@@ -75,11 +76,13 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
       role: UserRole.User,
     });
     userRepository.findById.mockResolvedValue(user);
-    userRepository.promoteFromUserRole.mockResolvedValue(true);
-
-    const result = await useCase.execute(ADMIN_ID, TARGET_ID, UserRole.Teacher);
-
-    expect(result.data.full_name).toBeNull();
+    userRepository.hasCompletedOnboarding.mockResolvedValue(false);
+    await expect(
+      useCase.execute(ADMIN_ID, TARGET_ID, UserRole.Teacher),
+    ).rejects.toMatchObject({
+      response: { statusCode: 422, error: 'ONBOARDING_REQUIRED' },
+    });
+    expect(userRepository.promoteFromUserRole).not.toHaveBeenCalled();
   });
 
   it.each([UserRole.Teacher, UserRole.Assistant, UserRole.Student])(

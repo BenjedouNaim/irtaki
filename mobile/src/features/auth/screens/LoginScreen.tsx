@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GoogleSignInButton } from '@/features/auth/components/GoogleSignInButton';
+import { AccountPrivacyLinks } from '@/shared/components/AccountPrivacyLinks';
 import { Banner } from '@/shared/components/Banner';
 import { typography } from '@/shared/theme/typography';
 import { authenticateWithGoogle } from '@/shared/api/auth.client';
@@ -66,7 +67,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         }}
       >
         <Image
-          source={require('../../../../assets/images/login-hero.webp')}
+          source={require('../../../../assets/images/login-hero.svg')}
           style={{ width: '100%', height: '100%' }}
           contentFit="contain"
           accessibilityIgnoresInvertColors
@@ -133,6 +134,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             يُنشأ حسابك تلقائياً عند تسجيل الدخول لأول مرة.
           </Text>
         </View>
+        <AccountPrivacyLinks showDeletion={false} />
       </View>
     </ScrollView>
   );

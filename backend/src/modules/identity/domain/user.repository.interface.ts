@@ -78,6 +78,7 @@ export interface IUserRepository {
    * keeps a concurrent acceptance/promotion from widening the transition
    * without any row locking (TS §20).
    */
+  hasCompletedOnboarding(userId: string): Promise<boolean>;
   promoteFromUserRole(
     userId: string,
     role: PromotionTargetRole,

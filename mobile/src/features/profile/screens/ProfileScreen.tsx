@@ -13,6 +13,7 @@ import { ListRow } from '@/shared/components/ListRow';
 import { SkeletonLoader } from '@/shared/components/SkeletonLoader';
 import { typography } from '@/shared/theme/typography';
 import { rowStart, itemsStart } from '@/shared/theme/rtl';
+import { AccountPrivacyLinks } from '@/shared/components/AccountPrivacyLinks';
 import { TextInputField } from '@/features/auth/components/TextInputField';
 import { getMe, updateProfile, MeResponse } from '@/shared/api/me.client';
 import { logoutUser } from '@/shared/api/auth.client';
@@ -364,6 +365,7 @@ export function ProfileScreen() {
           />
         </View>
 
+        <AccountPrivacyLinks />
         <View className="flex-1" />
 
         <Button

@@ -1,0 +1,1 @@
+The phone, map-pin, circle-help and user-plus icons are from [Lucide](https://github.com/lucide-icons/lucide), licensed under the [ISC license](https://github.com/lucide-icons/lucide/blob/main/LICENSE). They are tinted to match the existing Irtaki icon set.

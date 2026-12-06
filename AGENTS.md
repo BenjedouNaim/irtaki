@@ -46,6 +46,42 @@ Existing spec statements about email/password, JWT, Mailgun, screen counts and
 endpoint counts are superseded; specification reconciliation is a separate flagged
 documentation task.
 
+## Approved onboarding transition (2026-12-05)
+
+Ayoub approved replacing the public User Home/group discovery onboarding with
+an existing-student-first flow. The physical program already operates; its
+roster is linked by canonical international phone number to an existing group.
+CSV import and administration-side registration review are separate future tasks.
+An unclaimed match on the existing-student path activates a membership directly
+on final submission (no SMS/OTP or assistant approval, explicitly accepted by
+Ayoub); the claim is permanent and atomic with the membership, role and initial
+program coverage. A previously claimed phone cannot be claimed again. An
+unmatched existing student, or anyone selecting new registration (even if the
+number matches), records a registration and remains User. Staff candidates
+complete onboarding before Admin promotion; the installation Admin is provisioned
+separately. Existing group validity/gender rules remain in force; the membership
+start date is the onboarding completion date. No payment change is included.
+
+Onboarding requires first name, last name, gender, birth date, international
+phone number (Tunisia default), occupation, country (Tunisia default), and free
+text city. The approved order is path → phone → identity → occupation/location →
+old memorization → program memorization (existing path only). The two inclusive
+ayah-interval sets are disjoint and can be empty. Complete hizbs are quick
+selections; arbitrary ayah ranges update the same grid; a partial hizb is
+read-only detail plus clear-this-hizb. Overlap is rejected, not silently
+subtracted. Only program coverage seeds the live membership's progress. No
+Tajweed questionnaire, minimum five hizbs, program-goal selection, fee consent,
+resume persistence or standalone student success page. Users without a matched
+membership see a registration-recorded status; activated students go straight
+to their dashboard. The old join-request admin/assistant workflow remains for
+separate reconciliation during the administration task; it is no longer the
+mobile onboarding entry. The approved design uses the established RTL theme,
+continuous unlabeled progress and a shared range picker.
+
+The new `/onboarding` status, phone-check and completion contracts supersede the
+old user-facing registration/group-application journey; spec reconciliation is
+separate and the existing documents under `docs/` remain untouched.
+
 ## 1. What Irtaki Is
 
 A mobile app for managing **one** Quran memorization center in Tunisia — enrollment, group management, daily/weekly reporting, performance tracking, offline payment tracking. Single-tenant by design (no multi-center support — see §13). Data must legally stay in Tunisia; this is why hosting is self-hosted Tunisian VPS, not a foreign cloud (see §8).
@@ -88,7 +124,7 @@ All in `docs/`, in dependency order — each was built on top of the ones before
 | Push | Direct FCM (Android/iOS); Firebase manages APNs |
 | Hosting | Self-hosted Tunisian VPS pair, **Coolify** as deployment platform (data-residency requirement — not swappable for a foreign PaaS) |
 | Backups | MinIO on a second VPS |
-| API style | REST/JSON, URI-versioned, 49 active endpoints / 13 resource groups |
+| API style | REST/JSON, URI-versioned, 49 legacy endpoints plus onboarding status, phone check and completion (catalogue reconciliation deferred) |
 | VCS | GitHub, manual issue creation (no automation tooling beyond CI) |
 
 Don't add a new major dependency (state library, ORM, alternate DB, etc.) without checking `SA.md`/`TS.md` first — if it's not there, it wasn't decided, which per §2.2 means: ask, don't assume.

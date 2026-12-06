@@ -143,6 +143,14 @@ export class UserRepository implements IUserRepository {
     );
   }
 
+  async hasCompletedOnboarding(userId: string): Promise<boolean> {
+    const rows = await this.repo.query<{ completed: boolean }[]>(
+      'SELECT EXISTS(SELECT 1 FROM onboarding_registrations WHERE user_id=$1) AS completed',
+      [userId],
+    );
+    return rows[0].completed;
+  }
+
   async promoteFromUserRole(
     userId: string,
     role: PromotionTargetRole,
@@ -153,6 +161,7 @@ export class UserRepository implements IUserRepository {
            updated_at = now()
        WHERE id = $1
          AND role = 'User'
+         AND EXISTS (SELECT 1 FROM onboarding_registrations WHERE user_id=$1)
        RETURNING id`,
       [userId, role],
     );

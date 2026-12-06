@@ -244,6 +244,10 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
       );
     }
     await dataSource.query(
+      `DELETE FROM onboarding_registrations WHERE user_id IN (${USERS})`,
+      [emailLike],
+    );
+    await dataSource.query(
       `DELETE FROM memberships
        WHERE user_id IN (${USERS}) OR group_id IN (${GROUPS})`,
       both,
@@ -744,15 +748,21 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
           path: '/me/notification-preferences',
           body: { category: 'N-01', muted: true },
         };
-      case 'API-052':
+      case 'API-052': {
+        const target = allowed
+          ? await register('User', 'promote')
+          : sideA.applicant;
+        if (allowed) {
+          await dataSource.query(
+            `INSERT INTO onboarding_registrations (user_id,existing_student,first_name,last_name,gender,birth_date,phone_number,occupation,country_code,city,old_coverage,program_coverage) VALUES ($1,false,'محمد','التونسي','Male','2000-01-01','+21620123456','طالب','TN','تونس','{}','{}')`,
+            [target.userId],
+          );
+        }
         return {
-          path: `/users/${
-            allowed
-              ? (await register('User', 'promote')).userId
-              : sideA.applicant.userId
-          }/role`,
+          path: `/users/${target.userId}/role`,
           body: { role: 'Teacher' },
         };
+      }
       case 'API-053':
         return { path: '/users' };
       case 'API-054':

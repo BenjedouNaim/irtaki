@@ -18,6 +18,8 @@ export interface TodayReportContextRecord {
   recitationDay: number;
   /** `users.timezone` — the day-boundary authority (T-01, INV-27). */
   timezone: string;
+  /** Immutable pre-program baseline, distinct from program progress. */
+  oldCoverage?: { startOrdinal: number; endOrdinal: number }[];
 }
 
 /** VO-01 AyahPosition as surah/ayah (APIS §11: never raw ordinals). */

@@ -19,6 +19,7 @@ describe('UpdateProfileUseCase', () => {
       save: jest.fn().mockImplementation((u) => Promise.resolve(u)),
       promoteToStudent: jest.fn(),
       demoteToUser: jest.fn(),
+      hasCompletedOnboarding: jest.fn().mockResolvedValue(true),
       promoteFromUserRole: jest.fn(),
     };
 

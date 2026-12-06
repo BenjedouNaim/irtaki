@@ -6,7 +6,7 @@ export interface CreateMembershipRecordProps {
   id?: string;
   userId: string;
   groupId: string;
-  joinRequestId: string;
+  joinRequestId: string | null;
   /** The new member's `users.timezone` — `started_at`'s authority (INV-27). */
   timezone: string;
   startedAt?: string;

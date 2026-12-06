@@ -57,8 +57,8 @@ function mockStub(testID: string): React.ComponentType {
   return Stub;
 }
 
-jest.mock('@/navigation/stacks/UserStack', () => ({
-  UserStack: mockStub('user-stack'),
+jest.mock('@/features/onboarding/screens/OnboardingGate', () => ({
+  OnboardingGate: mockStub('onboarding-gate'),
 }));
 jest.mock('@/navigation/stacks/StudentTabs', () => ({
   StudentTabs: mockStub('student-tabs'),
@@ -100,7 +100,7 @@ const ROLE_ROUTING: Array<{
     role: 'User',
     screen: 'SCR-05',
     route: '/(app)/user',
-    homeTestId: 'user-stack',
+    homeTestId: 'onboarding-gate',
     RouteComponent: UserRoute,
   },
   {

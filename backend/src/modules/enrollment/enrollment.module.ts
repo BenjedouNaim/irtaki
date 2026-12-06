@@ -16,6 +16,10 @@ import { AcceptJoinRequestUseCase } from './application/accept-join-request/acce
 import { RejectJoinRequestUseCase } from './application/reject-join-request/reject-join-request.use-case';
 import { JoinRequestsController } from './presentation/join-requests.controller';
 
+import { OnboardingController } from './presentation/onboarding.controller';
+import { OnboardingUseCase } from './application/onboarding/onboarding.use-case';
+import { OnboardingRepository } from './infrastructure/onboarding.repository';
+
 @Module({
   imports: [
     GroupsModule,
@@ -27,13 +31,15 @@ import { JoinRequestsController } from './presentation/join-requests.controller'
       JoinRequestAhzabTypeOrmEntity,
     ]),
   ],
-  controllers: [JoinRequestsController],
+  controllers: [JoinRequestsController, OnboardingController],
   providers: [
     {
       provide: JOIN_REQUEST_REPOSITORY,
       useClass: JoinRequestRepository,
     },
     JoinRequestRepository,
+    OnboardingRepository,
+    OnboardingUseCase,
     SubmitJoinRequestUseCase,
     GetOwnJoinRequestUseCase,
     ListPendingJoinRequestsUseCase,

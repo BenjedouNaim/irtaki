@@ -19,6 +19,8 @@ import { join } from 'path';
  */
 export const MUTATION_ROUTES: readonly string[] = [
   'POST /auth/google',
+  'POST /onboarding',
+  'POST /onboarding/check-phone',
   'PATCH /me',
   'PATCH /users/:id/role',
   'POST /join-requests',

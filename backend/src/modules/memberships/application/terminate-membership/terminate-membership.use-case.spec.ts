@@ -45,6 +45,7 @@ describe('TerminateMembershipUseCase (Unit)', () => {
       save: jest.fn(),
       promoteToStudent: jest.fn(),
       demoteToUser: jest.fn(),
+      hasCompletedOnboarding: jest.fn().mockResolvedValue(true),
       promoteFromUserRole: jest.fn(),
     };
 

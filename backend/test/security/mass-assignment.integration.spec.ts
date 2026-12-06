@@ -395,6 +395,68 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       },
     },
     {
+      id: 'POST /onboarding',
+      method: 'post',
+      route: 'POST /onboarding',
+      outcome: 'rejected-by-allow-list',
+      injected: { role: 'Student' },
+      prepare: async () => {
+        const caller = await registerActor(UserRole.User);
+        return {
+          path: '/api/v1/onboarding',
+          body: {
+            phone_number: '+21620123450',
+            existing_student: false,
+            first_name: 'محمد',
+            last_name: 'التونسي',
+            gender: 'Male',
+            birth_date: '2000-01-01',
+            occupation: 'طالب',
+            country_code: 'TN',
+            city: 'تونس',
+            old_coverage: [],
+            program_coverage: [],
+          },
+          token: caller.accessToken,
+          context: { callerId: caller.userId },
+        };
+      },
+      assertNotApplied: async (prepared) => {
+        expect(await roleOf(prepared.context.callerId)).toBe('User');
+        expect(
+          await countRows(
+            'SELECT count(*) FROM onboarding_registrations WHERE user_id = $1',
+            [prepared.context.callerId],
+          ),
+        ).toBe(0);
+      },
+    },
+    {
+      id: 'POST /onboarding/check-phone',
+      method: 'post',
+      route: 'POST /onboarding/check-phone',
+      outcome: 'rejected-by-allow-list',
+      injected: { group_id: 'unexpected' },
+      prepare: async () => {
+        const caller = await registerActor(UserRole.User);
+        return {
+          path: '/api/v1/onboarding/check-phone',
+          body: { phone_number: '+21620123450' },
+          token: caller.accessToken,
+          context: { callerId: caller.userId },
+        };
+      },
+      assertNotApplied: async (prepared) => {
+        expect(await roleOf(prepared.context.callerId)).toBe('User');
+        expect(
+          await countRows(
+            'SELECT count(*) FROM onboarding_registrations WHERE user_id = $1',
+            [prepared.context.callerId],
+          ),
+        ).toBe(0);
+      },
+    },
+    {
       id: 'API-007 PATCH /me',
       method: 'patch',
       route: 'PATCH /me',

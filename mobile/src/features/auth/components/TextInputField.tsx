@@ -1,6 +1,10 @@
 import React, { forwardRef, useState } from 'react';
 import { Pressable, TextInput, TextInputProps, View } from 'react-native';
-import { getInputClassName, INPUT_HEIGHT } from '@/shared/components/FormField';
+import {
+  getInputClassName,
+  INPUT_HEIGHT,
+  nativeInputTextStyle,
+} from '@/shared/components/FormField';
 import { Icon } from '@/shared/components/Icon';
 import { useThemeColors } from '@/shared/theme/colors';
 
@@ -44,6 +48,7 @@ export const TextInputField = forwardRef<TextInput, TextInputFieldProps>(
       testID,
       onFocus,
       onBlur,
+      style,
       ...rest
     },
     ref,
@@ -66,10 +71,10 @@ export const TextInputField = forwardRef<TextInput, TextInputFieldProps>(
         <TextInput
           ref={ref}
           testID={testID}
-          className={`${getInputClassName({ error, disabled, focused })} ${
+          className={`${getInputClassName({ error, disabled, focused, nativeTextMetrics: true })} ${
             secure ? 'pl-12' : ''
           }`}
-          style={{ borderCurve: 'continuous' }}
+          style={[nativeInputTextStyle, { borderCurve: 'continuous' }, style]}
           placeholderTextColor={colors.textTertiary}
           selectionColor={colors.bgPrimary}
           editable={!disabled}

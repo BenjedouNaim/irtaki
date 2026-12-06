@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleProp, ViewStyle } from 'react-native';
 import { Icon } from './Icon';
-import { typography } from '@/shared/theme/typography';
+import { typeStyles, typography } from '@/shared/theme/typography';
 import { rowStart, itemsStart } from '@/shared/theme/rtl';
 
 export interface FormFieldProps {
@@ -19,10 +19,20 @@ export interface FormFieldProps {
 
 export const INPUT_HEIGHT = 52;
 
+/** Single-line native inputs share font metrics without a fixed line height. */
+export const nativeInputTextStyle = {
+  fontFamily: typeStyles.bodyLg.fontFamily,
+  fontSize: typeStyles.bodyLg.fontSize,
+  includeFontPadding: false,
+  textAlignVertical: 'center',
+  paddingVertical: 0,
+} as const;
+
 export interface InputState {
   error?: boolean;
   disabled?: boolean;
   focused?: boolean;
+  nativeTextMetrics?: boolean;
 }
 
 /**
@@ -35,8 +45,9 @@ export function getInputClassName({
   error,
   disabled,
   focused,
+  nativeTextMetrics,
 }: InputState = {}) {
-  const base = `w-full h-[52px] px-4 rounded-md ${typography.bodyLg} text-right`;
+  const base = `w-full h-[52px] px-4 rounded-md ${nativeTextMetrics ? '' : typography.bodyLg} text-right`;
   if (disabled) {
     return `${base} bg-subtle dark:bg-subtle-dark border border-line dark:border-line-dark text-fg-disabled`;
   }

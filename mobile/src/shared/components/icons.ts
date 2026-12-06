@@ -4,6 +4,11 @@
  * `require` calls, hence the explicit map; the key union is the `Icon` name type.
  */
 export const ICONS = {
+  // Lucide icons (ISC): https://github.com/lucide-icons/lucide
+  'user-plus': require('../../../assets/icons/user-plus.svg'),
+  phone: require('../../../assets/icons/phone.svg'),
+  'map-pin': require('../../../assets/icons/map-pin.svg'),
+  'circle-help': require('../../../assets/icons/circle-help.svg'),
   home: require('../../../assets/icons/home.svg'),
   chart: require('../../../assets/icons/chart.svg'),
   wallet: require('../../../assets/icons/wallet.svg'),

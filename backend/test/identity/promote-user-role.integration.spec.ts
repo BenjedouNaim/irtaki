@@ -67,6 +67,10 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
       'DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)',
       [pattern],
     );
+    await dataSource.query(
+      'DELETE FROM onboarding_registrations WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)',
+      [pattern],
+    );
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [pattern]);
   }
 
@@ -110,6 +114,25 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
     }
 
     const loginRes = await signInFixture(app, email);
+    if (role === UserRole.User && fullName !== null) {
+      await request(app.getHttpServer())
+        .post('/api/v1/onboarding')
+        .set('Authorization', `Bearer ${loginRes.body.access_token}`)
+        .send({
+          existing_student: false,
+          first_name: 'محمد',
+          last_name: 'الطرابلسي',
+          gender: 'Male',
+          birth_date: '2000-01-01',
+          phone_number: '+21620123456',
+          occupation: 'طالب',
+          country_code: 'TN',
+          city: 'تونس',
+          old_coverage: [],
+          program_coverage: [],
+        })
+        .expect(200);
+    }
 
     return {
       accessToken: loginRes.body.access_token,
@@ -154,7 +177,7 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
       },
     );
 
-    it('returns full_name null for a user who never completed a profile', async () => {
+    it('refuses promotion until the user completes onboarding', async () => {
       const admin = await registerAndLogin('admin', UserRole.Admin);
       const user = await registerAndLogin('nameless');
 
@@ -162,9 +185,9 @@ describe('PATCH /users/{id}/role (API-052 Integration)', () => {
         .patch(`/api/v1/users/${user.userId}/role`)
         .set('Authorization', `Bearer ${admin.accessToken}`)
         .send({ role: UserRole.Teacher })
-        .expect(HttpStatus.OK);
+        .expect(HttpStatus.UNPROCESSABLE_ENTITY);
 
-      expect((res.body as PromoteRoleResponseDto).data.full_name).toBeNull();
+      expect((res.body as ErrorEnvelope).error).toBe('ONBOARDING_REQUIRED');
     });
   });
 
