@@ -77,7 +77,17 @@ module.exports = ({ config }) => {
       // builds use native autolinking and do not require an iOS Firebase file.
       ...(iosFile ? ['@react-native-firebase/auth'] : []),
       ...(androidFile ? ['./plugins/with-local-debug-signing.cjs'] : []),
-      ['expo-build-properties', { ios: { useFrameworks: 'static' } }],
+      [
+        'expo-build-properties',
+        {
+          android: {
+            enableMinifyInReleaseBuilds: true,
+            enableShrinkResourcesInReleaseBuilds: true,
+          },
+          ios: { useFrameworks: 'static' },
+        },
+      ],
+      './plugins/with-optimized-r8.cjs',
     ],
   };
 };

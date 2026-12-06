@@ -220,6 +220,12 @@ For each subsequent native Play release, increase both `expo.version` and
 `expo.android.versionCode` in `app.json`;
 the command does not increment it automatically.
 
+Android release builds enable R8 code shrinking, optimization, obfuscation,
+and resource shrinking through the tracked Expo build-properties config in
+`app.config.js`. Debug builds are unaffected. Keep the release mapping file
+(`android/app/build/outputs/mapping/release/mapping.txt`) for diagnosing
+obfuscated native stack traces.
+
 Set these in your ignored local `.env` (CI can supply private environment secrets):
 
 - `ANDROID_UPLOAD_KEYSTORE`: defaults to `~/Documents/irtaki-upload.jks`.
