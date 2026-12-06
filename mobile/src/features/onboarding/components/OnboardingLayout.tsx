@@ -84,12 +84,16 @@ export function OnboardingLayout({
     >
       <OnboardingHeader progress={progress} onBack={onBack} />
       <ScrollView
+        testID="onboarding-scroll"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        // Keep the scroll viewport above the system navigation bar, not just
+        // the end of its content. Otherwise controls can scroll beneath it.
+        style={{ flex: 1, marginBottom: insets.bottom }}
         contentContainerStyle={{
           paddingHorizontal: 20,
           paddingTop: 12,
-          paddingBottom: Math.max(insets.bottom + 20, 32),
+          paddingBottom: Math.max(32 - insets.bottom, 20),
           gap: 20,
         }}
       >
