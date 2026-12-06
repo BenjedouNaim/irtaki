@@ -187,9 +187,8 @@ describe('GET /groups/{id}/at-risk (F-PERF-04 / API-040 Integration)', () => {
   }
 
   /**
-   * A Student row inserted directly — students never authenticate in this
-   * suite, so hashing a password for each would cost an argon2 pass for
-   * nothing (TS §16).
+   * A Student row inserted directly with a fixture Firebase UID because
+   * students never authenticate in this suite.
    */
   async function createStudentUser(fullName: string | null): Promise<string> {
     const id = uuidv7();

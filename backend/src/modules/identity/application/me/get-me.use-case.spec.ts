@@ -29,7 +29,7 @@ describe('GetMeUseCase', () => {
     const user = new User({
       id: '01912345-6789-7000-8000-000000000001',
       email: 'student@example.com',
-      firebaseUid: '$argon2id$v=19$m=65536,t=3,p=4$somehash',
+      firebaseUid: 'fixture:google-user',
       role: UserRole.Student,
       fullName: 'أحمد بن علي',
       gender: 'Male',

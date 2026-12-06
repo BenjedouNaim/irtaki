@@ -87,9 +87,8 @@ describe('buildThrottlerOptions (APIS §9.8 / NFR-22)', () => {
     const context = {} as ExecutionContext;
 
     it('scopes the budget to the throttler, not to the individual handler', () => {
-      // Otherwise `/auth/login`, `/auth/register`, `/auth/refresh` and the
-      // two password-reset routes would each get their own allowance, and
-      // an attacker rotating between them would get six times the budget.
+      // All handlers using the authentication throttler share its budget,
+      // rather than getting a separate allowance per handler.
       const { generateKey } = options();
       expect(generateKey(context, '10.0.0.1', AUTH_THROTTLER)).toBe(
         'auth:10.0.0.1',

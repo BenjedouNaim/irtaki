@@ -30,7 +30,7 @@ describe('UpdateProfileUseCase', () => {
     const user = new User({
       id: '01912345-6789-7000-8000-000000000001',
       email: 'teacher@example.com',
-      firebaseUid: '$argon2id$somehash',
+      firebaseUid: 'fixture:google-user',
       role: UserRole.Teacher,
       fullName: 'الأستاذ خالد',
       gender: 'Male',
@@ -52,7 +52,7 @@ describe('UpdateProfileUseCase', () => {
     const user = new User({
       id: '01912345-6789-7000-8000-000000000001',
       email: 'teacher@example.com',
-      firebaseUid: '$argon2id$somehash',
+      firebaseUid: 'fixture:google-user',
       role: UserRole.Teacher,
       timezone: 'Africa/Tunis',
     });
@@ -76,7 +76,7 @@ describe('UpdateProfileUseCase', () => {
     const user = new User({
       id: '01912345-6789-7000-8000-000000000001',
       email: 'admin@example.com',
-      firebaseUid: '$argon2id$somehash',
+      firebaseUid: 'fixture:google-user',
       role: UserRole.Admin,
       timezone: 'Africa/Tunis',
     });

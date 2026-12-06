@@ -66,9 +66,8 @@ describe('GET /groups/{id}/performance (F-PERF-02 / API-038 Integration)', () =>
   const startedLongAgo = shift(today, -120);
 
   /**
-   * The staff actors are registered ONCE for the whole suite: every group
-   * below reuses them, so the run costs a handful of argon2 passes rather
-   * than one per fixture group (TS §16).
+   * The staff actors sign in once for the whole suite; each fixture group
+   * reuses them.
    */
   let sharedTeacher: TestActor;
   let sharedAssistant: TestActor;
@@ -180,10 +179,8 @@ describe('GET /groups/{id}/performance (F-PERF-02 / API-038 Integration)', () =>
   }
 
   /**
-   * A Student row inserted directly. Students never authenticate in this
-   * suite — only the staff actors do — so hashing a password for each one
-   * would buy nothing and cost an argon2 pass per member (TS §16's ~250ms
-   * work factor).
+   * A Student row inserted directly with a fixture Firebase UID.
+   * Only the staff actors authenticate in this suite.
    */
   async function createStudentUser(fullName: string): Promise<string> {
     const id = uuidv7();
