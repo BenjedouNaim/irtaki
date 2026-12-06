@@ -9,7 +9,6 @@ import {
   Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { Banner } from '@/shared/components/Banner';
 import { Button } from '@/shared/components/Button';
@@ -198,7 +197,6 @@ function InlineError({
 export function JoinStepperScreen() {
   const router = useRouter();
   const colors = useThemeColors();
-  const insets = useSafeAreaInsets();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [selectedGender, setSelectedGender] = useState<Gender | null>(null);
 
@@ -809,7 +807,7 @@ export function JoinStepperScreen() {
       {groupUnavailableNotice ? (
         <View
           className="absolute left-4 right-4"
-          style={{ bottom: insets.bottom + 16 }}
+          style={{ bottom: 16 }}
           pointerEvents="box-none"
         >
           <Toast

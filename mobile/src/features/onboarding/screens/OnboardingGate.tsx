@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Redirect } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getOnboardingStatus } from '@/shared/api/onboarding.client';
 import { useAuthStore } from '@/shared/auth';
 import { homeRouteForRole } from '@/navigation/roleHome';
@@ -18,11 +17,10 @@ import { OnboardingScreen } from './OnboardingScreen';
 
 function RegistrationRecorded() {
   const [busy, setBusy] = useState(false);
-  const insets = useSafeAreaInsets();
   return (
     <View
       className="flex-1 bg-canvas dark:bg-canvas-dark"
-      style={{ paddingBottom: Math.max(insets.bottom + 20, 32) }}
+      style={{ paddingBottom: 20 }}
       testID="registration-recorded"
     >
       <OnboardingHeader />

@@ -9,7 +9,6 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconName } from '@/shared/components/Icon';
 import { typography } from '@/shared/theme/typography';
 import { rowStart } from '@/shared/theme/rtl';
@@ -76,7 +75,6 @@ export function OnboardingLayout({
   onBack?: () => void;
   children: React.ReactNode;
 }) {
-  const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-canvas dark:bg-canvas-dark"
@@ -86,10 +84,11 @@ export function OnboardingLayout({
       <ScrollView
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: 20,
           paddingTop: 12,
-          paddingBottom: Math.max(insets.bottom + 20, 32),
+          paddingBottom: 20,
           gap: 20,
         }}
       >

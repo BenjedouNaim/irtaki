@@ -1,6 +1,5 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, Pressable } from 'react-native';
-import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Banner } from '@/shared/components/Banner';
 import { Button } from '@/shared/components/Button';
@@ -31,9 +30,6 @@ const STUDENT_TAB_ITEMS: TabBarItem[] = [
   { key: 'payment', label: 'الدفع', icon: 'wallet' },
 ];
 
-/** Figma's 84px bar includes the home indicator; on device the safe-area inset replaces it. */
-const DEFAULT_BOTTOM_INSET = 22;
-
 /**
  * SCR-08 Student Home + SCR-13 Progress + SCR-16 Payment under one TabBar
  * (UF §8 "Student: Home · Progress · Payment").
@@ -58,7 +54,6 @@ export function StudentTabs({
   notificationTab,
 }: { notificationTab?: string } = {}) {
   const router = useRouter();
-  const insets = useContext(SafeAreaInsetsContext);
   const [tab, setTab] = useState<StudentTab>('home');
   useEffect(() => {
     setTab(notificationTab === 'payment' ? 'payment' : 'home');
@@ -224,7 +219,7 @@ export function StudentTabs({
             setTab(key);
           }
         }}
-        bottomInset={insets?.bottom ?? DEFAULT_BOTTOM_INSET}
+        bottomInset={0}
         testID="student-tab-bar"
       />
     </View>
