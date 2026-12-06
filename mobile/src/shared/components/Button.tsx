@@ -11,6 +11,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { typography } from '@/shared/theme/typography';
 import { useThemeColors } from '@/shared/theme/colors';
+import { rowStart } from '@/shared/theme/rtl';
 
 /** Figma Button.Variant — Primary · Secondary · Outline · Destructive · Ghost. */
 export type ButtonVariant =
@@ -34,6 +35,8 @@ export interface ButtonProps {
   textStyle?: StyleProp<TextStyle>;
   accessibilityRole?: AccessibilityRole;
   accessibilityLabel?: string;
+  /** Decorative icon after the label in reading order, hidden while loading. */
+  trailingIcon?: React.ReactNode;
 }
 
 interface VariantStyle {
@@ -107,6 +110,7 @@ export function Button({
   textStyle,
   accessibilityRole = 'button',
   accessibilityLabel,
+  trailingIcon,
 }: ButtonProps) {
   const colors = useThemeColors();
   const isDisabled = disabled || loading;
@@ -141,7 +145,7 @@ export function Button({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
-      className={`min-w-[48px] flex-row items-center justify-center gap-2 ${s.container} ${
+      className={`min-w-[48px] ${trailingIcon ? rowStart : 'flex-row'} items-center justify-center gap-2 ${s.container} ${
         disabled && !loading ? v.disabledContainer : v.container
       } ${className ?? ''}`}
       style={[{ borderCurve: 'continuous' }, style]}
@@ -154,16 +158,19 @@ export function Button({
           style={{ width: 20, height: 20 }}
         />
       ) : (
-        <Text
-          className={`text-center ${s.text} ${
-            disabled ? 'text-fg-disabled' : v.text
-          } ${textClassName ?? ''}`}
-          style={textStyle}
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.5}
-        >
-          {label}
-        </Text>
+        <>
+          <Text
+            className={`text-center ${s.text} ${
+              disabled ? 'text-fg-disabled' : v.text
+            } ${textClassName ?? ''}`}
+            style={textStyle}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.5}
+          >
+            {label}
+          </Text>
+          {trailingIcon}
+        </>
       )}
     </Pressable>
   );

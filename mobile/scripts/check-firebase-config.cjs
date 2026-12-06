@@ -25,14 +25,19 @@ try {
     <key>BUNDLE_ID</key><string>${applicationId}</string>
     <key>PLIST_VERSION</key><string>1</string>
     </dict></plist>`);
+  const otaCertificate = join(fixtureRoot, 'xprem-test-certificate.pem');
+  const generatedCertificate = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=Irtaki test OTA', '-keyout', join(fixtureRoot, 'fixture-key.pem'), '-out', otaCertificate], { encoding: 'utf8' });
+  assert.equal(generatedCertificate.status, 0, 'Could not generate a disposable OTA test certificate');
+  const otaAppId = 'a14f9e06-5fc2-49df-a082-456b4ca6e814';
   const cli = join(dirname(require.resolve('expo/package.json')), 'bin/cli');
   const result = spawnSync(process.execPath, [cli, 'config', '--type', 'introspect', '--json'], {
-    cwd: join(__dirname, '..'), encoding: 'utf8',
+    cwd: join(__dirname, '..'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, ANDROID_APPLICATION_ID: applicationId, IOS_BUNDLE_IDENTIFIER: applicationId,
-      FIREBASE_ANDROID_CONFIG: androidConfig, FIREBASE_IOS_CONFIG: iosConfig, IOS_APNS_ENVIRONMENT: 'development' },
+      FIREBASE_ANDROID_CONFIG: androidConfig, FIREBASE_IOS_CONFIG: iosConfig, IOS_APNS_ENVIRONMENT: 'development',
+      XPREM_APP_ID: otaAppId, XPREM_CERTIFICATE_PATH: otaCertificate },
   });
   if (result.status !== 0) {
-    throw new Error(result.stderr || result.stdout || 'Native Firebase config introspection failed; run expo config --type introspect for details.');
+    throw new Error(result.error?.message || result.stderr || result.stdout || 'Native Firebase config introspection failed; run expo config --type introspect for details.');
   }
   const config = JSON.parse(result.stdout);
   assert.equal(config.android.package, applicationId);
@@ -41,7 +46,22 @@ try {
   assert.ok(config.plugins.includes('@react-native-firebase/app'));
   // Both libraries declare this metadata. Different values fail Android's manifest merge.
   const firebaseConfig = require('../firebase.json')['react-native'];
+  assert.equal(firebaseConfig.analytics_collection_deactivated, true);
+  assert.equal(firebaseConfig.analytics_auto_collection_enabled, false);
+  assert.equal(firebaseConfig.google_analytics_adid_collection_enabled, false);
   const manifest = config._internal.modResults.android.manifest;
+  assert.equal(config.runtimeVersion, config.version);
+  assert.equal(config.updates.url, 'https://ota.irtaki.chrigui.dev/manifest');
+  assert.equal(config.updates.requestHeaders['expo-app-id'], otaAppId);
+  const metadata = Object.fromEntries(manifest.manifest.application[0]['meta-data'].map(({ $ }) => [$['android:name'], $['android:value']]));
+  assert.equal(metadata['expo.modules.updates.EXPO_UPDATE_URL'], config.updates.url);
+  assert.equal(metadata['expo.modules.updates.ENABLED'], 'true');
+  assert.ok(metadata['expo.modules.updates.CODE_SIGNING_CERTIFICATE'].includes('BEGIN CERTIFICATE'));
+  assert.deepEqual(JSON.parse(metadata['expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY']), config.updates.requestHeaders);
+
+  assert.ok(manifest.manifest['uses-permission'].some((entry) =>
+    entry.$['android:name'] === 'com.google.android.gms.permission.AD_ID' &&
+    entry.$['tools:node'] === 'remove'), 'Android advertising ID permission must be removed');
   const defaultChannel = manifest.manifest.application[0]['meta-data'].find(
     (entry) => entry.$['android:name'] === 'com.google.firebase.messaging.default_notification_channel_id',
   );
@@ -49,7 +69,7 @@ try {
   assert.equal(firebaseConfig.messaging_android_notification_channel_id, 'irtaki');
   assert.equal(defaultChannel.$['android:value'], firebaseConfig.messaging_android_notification_channel_id,
     'Expo and React Native Firebase must declare the same Android notification channel');
-  console.log('Android/iOS Firebase config plugins and APNs entitlement verified with temporary fixtures.');
+  console.log('Android/iOS Firebase config plugins, APNs entitlement and signed OTA configuration verified with temporary fixtures.');
 } finally {
   rmSync(fixtureRoot, { recursive: true, force: true });
 }
