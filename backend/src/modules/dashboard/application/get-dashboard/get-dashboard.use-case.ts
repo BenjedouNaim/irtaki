@@ -19,8 +19,7 @@ import {
 } from '../../../memberships/domain/membership.repository.interface';
 import { GetGroupPaymentLedgerUseCase } from '../../../payments/application/get-group-payment-ledger/get-group-payment-ledger.use-case';
 import { GetOwnPaymentLedgerUseCase } from '../../../payments/application/get-own-payment-ledger/get-own-payment-ledger.use-case';
-import { GetAtRiskListUseCase } from '../../../performance/application/get-at-risk-list/get-at-risk-list.use-case';
-import { GetGroupPerformanceUseCase } from '../../../performance/application/get-group-performance/get-group-performance.use-case';
+import { TeacherMonitoringUseCase } from '../../../progress/application/teacher-monitoring.use-case';
 import { GetOwnPerformanceUseCase } from '../../../performance/application/get-own-performance/get-own-performance.use-case';
 import { GetTodayReportStatusUseCase } from '../../../reports/application/get-today-report-status/get-today-report-status.use-case';
 import {
@@ -30,7 +29,6 @@ import {
   DashboardResponseDto,
   StudentDashboardDto,
   TeacherDashboardDto,
-  TeacherGroupDto,
   UserDashboardDto,
   UserJoinRequestStatus,
 } from './dashboard-response.dto';
@@ -60,8 +58,7 @@ import {
  * | `payment` | Payments `GetOwnPaymentLedgerUseCase` (F-PAY-01 / API-045) |
  * | `pending_request_count` | Enrollment (the review queue's own scope predicate) |
  * | `payment_followup_count` | Payments `GetGroupPaymentLedgerUseCase` (F-PAY-02 / API-046) |
- * | `commitment_average`, `submission_rate` | Performance `GetGroupPerformanceUseCase` (F-PERF-02 / API-038) |
- * | `at_risk_count` | Performance `GetAtRiskListUseCase` (F-PERF-04 / API-040) |
+ * | Teacher assigned groups and active student counts | Progress `TeacherMonitoringUseCase` |
  * | group `id` / `name` | Groups `ListGroupsUseCase` (API-010), already scope-filtered per caller |
  * | the four Admin counts | Groups, Identity and Memberships, one `COUNT` each |
  *
@@ -93,8 +90,7 @@ export class GetDashboardUseCase {
     private readonly getTodayReportStatusUseCase: GetTodayReportStatusUseCase,
     private readonly getOwnPerformanceUseCase: GetOwnPerformanceUseCase,
     private readonly getOwnPaymentLedgerUseCase: GetOwnPaymentLedgerUseCase,
-    private readonly getGroupPerformanceUseCase: GetGroupPerformanceUseCase,
-    private readonly getAtRiskListUseCase: GetAtRiskListUseCase,
+    private readonly teacherMonitoring: TeacherMonitoringUseCase,
     private readonly getGroupPaymentLedgerUseCase: GetGroupPaymentLedgerUseCase,
   ) {}
 
@@ -245,49 +241,12 @@ export class GetDashboardUseCase {
     return { pending_request_count: pendingRequestCount, groups: rows };
   }
 
-  /**
-   * `Teacher` — "Home *is* the groups list, no separate summary layer"
-   * (UF §10): one card per assigned group carrying API-038's two group
-   * figures and API-040's at-risk count. Zero groups is an empty array, not
-   * an error — UF §10 renders "No groups assigned yet" with no CTA.
-   *
-   * Both Performance reads re-resolve `(groupId, callerId)` inside the
-   * Performance module (`findContext`), so a group that is not this
-   * Teacher's cannot be composed in even though the id came from a list this
-   * orchestrator produced — SA §14's second layer, unchanged by the
-   * aggregation. `?period=` is omitted, resolving to the current reporting
-   * week: the same default SCR-23's group view opens on.
-   *
-   * Groups are composed one at a time so a Teacher with many assignments
-   * cannot open a connection per group at once; the two reads WITHIN a group
-   * run together, which is where the latency actually is.
-   */
+  /** Assigned active groups ordered by the next recitation day. */
   private async composeTeacher(
     userId: string,
     now: Date,
   ): Promise<TeacherDashboardDto> {
-    const groups = await this.listGroupsUseCase.execute(
-      userId,
-      UserRole.Teacher,
-    );
-
-    const rows: TeacherGroupDto[] = [];
-    for (const group of groups.data) {
-      const [performance, atRisk] = await Promise.all([
-        this.getGroupPerformanceUseCase.execute(userId, group.id, {}, now),
-        this.getAtRiskListUseCase.execute(userId, group.id, now),
-      ]);
-
-      rows.push({
-        id: group.id,
-        name: group.name,
-        commitment_average: performance.data.commitment_average,
-        at_risk_count: atRisk.data.length,
-        submission_rate: performance.data.submission_rate,
-      });
-    }
-
-    return { groups: rows };
+    return this.teacherMonitoring.home(userId, now);
   }
 
   /**

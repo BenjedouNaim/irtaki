@@ -7,8 +7,7 @@ import type { IMembershipRepository } from '../../../memberships/domain/membersh
 import type { ListGroupsUseCase } from '../../../groups/application/list-groups/list-groups.use-case';
 import type { GetGroupPaymentLedgerUseCase } from '../../../payments/application/get-group-payment-ledger/get-group-payment-ledger.use-case';
 import type { GetOwnPaymentLedgerUseCase } from '../../../payments/application/get-own-payment-ledger/get-own-payment-ledger.use-case';
-import type { GetAtRiskListUseCase } from '../../../performance/application/get-at-risk-list/get-at-risk-list.use-case';
-import type { GetGroupPerformanceUseCase } from '../../../performance/application/get-group-performance/get-group-performance.use-case';
+import type { TeacherMonitoringUseCase } from '../../../progress/application/teacher-monitoring.use-case';
 import type { GetOwnPerformanceUseCase } from '../../../performance/application/get-own-performance/get-own-performance.use-case';
 import type { GetTodayReportStatusUseCase } from '../../../reports/application/get-today-report-status/get-today-report-status.use-case';
 import type {
@@ -30,10 +29,7 @@ describe('GetDashboardUseCase (F-DASH-01 / API-009)', () => {
   let todayStatus: jest.Mocked<Pick<GetTodayReportStatusUseCase, 'execute'>>;
   let ownPerformance: jest.Mocked<Pick<GetOwnPerformanceUseCase, 'execute'>>;
   let ownLedger: jest.Mocked<Pick<GetOwnPaymentLedgerUseCase, 'execute'>>;
-  let groupPerformance: jest.Mocked<
-    Pick<GetGroupPerformanceUseCase, 'execute'>
-  >;
-  let atRisk: jest.Mocked<Pick<GetAtRiskListUseCase, 'execute'>>;
+  let teacherMonitoring: jest.Mocked<Pick<TeacherMonitoringUseCase, 'home'>>;
   let groupLedger: jest.Mocked<Pick<GetGroupPaymentLedgerUseCase, 'execute'>>;
   let useCase: GetDashboardUseCase;
 
@@ -47,8 +43,7 @@ describe('GetDashboardUseCase (F-DASH-01 / API-009)', () => {
       todayStatus as unknown as GetTodayReportStatusUseCase,
       ownPerformance as unknown as GetOwnPerformanceUseCase,
       ownLedger as unknown as GetOwnPaymentLedgerUseCase,
-      groupPerformance as unknown as GetGroupPerformanceUseCase,
-      atRisk as unknown as GetAtRiskListUseCase,
+      teacherMonitoring as unknown as TeacherMonitoringUseCase,
       groupLedger as unknown as GetGroupPaymentLedgerUseCase,
     );
   }
@@ -81,8 +76,7 @@ describe('GetDashboardUseCase (F-DASH-01 / API-009)', () => {
     todayStatus = { execute: jest.fn() };
     ownPerformance = { execute: jest.fn() };
     ownLedger = { execute: jest.fn() };
-    groupPerformance = { execute: jest.fn() };
-    atRisk = { execute: jest.fn() };
+    teacherMonitoring = { home: jest.fn() };
     groupLedger = { execute: jest.fn() };
 
     useCase = build();
@@ -305,8 +299,7 @@ describe('GetDashboardUseCase (F-DASH-01 / API-009)', () => {
       await useCase.execute('assistant-1', UserRole.Assistant, now);
 
       expect(ownPerformance.execute).not.toHaveBeenCalled();
-      expect(groupPerformance.execute).not.toHaveBeenCalled();
-      expect(atRisk.execute).not.toHaveBeenCalled();
+      expect(teacherMonitoring.home).not.toHaveBeenCalled();
     });
 
     it('emits no performance-shaped key anywhere in the payload (UF §10)', async () => {
@@ -406,61 +399,25 @@ describe('GetDashboardUseCase (F-DASH-01 / API-009)', () => {
   // ── Teacher (SCR-22) ─────────────────────────────────────────────────────
 
   describe('Teacher', () => {
-    it('composes one card per assigned group from API-038 and API-040', async () => {
-      listGroups.execute.mockResolvedValue({
-        data: [
-          { id: 'group-a', name: 'مجموعة أ' },
-          { id: 'group-b', name: 'مجموعة ب' },
-        ],
-      } as never);
-      groupPerformance.execute
-        .mockResolvedValueOnce({
-          data: { commitment_average: 72.5, submission_rate: 0.83 },
-        } as never)
-        .mockResolvedValueOnce({
-          data: { commitment_average: null, submission_rate: null },
-        } as never);
-      atRisk.execute
-        .mockResolvedValueOnce({ data: [{}, {}] } as never)
-        .mockResolvedValueOnce({ data: [] });
-
+    it('uses the new teacher group directory', async () => {
+      const groups = [
+        {
+          id: 'group-a',
+          name: 'حلقة المنستير',
+          recitation_day: 7,
+          student_count: 20,
+        },
+      ];
+      teacherMonitoring.home.mockResolvedValue({ groups });
       const result = await useCase.execute('teacher-1', UserRole.Teacher, now);
-
-      expect(result.data).toEqual({
-        groups: [
-          {
-            id: 'group-a',
-            name: 'مجموعة أ',
-            commitment_average: 72.5,
-            at_risk_count: 2,
-            submission_rate: 0.83,
-          },
-          {
-            id: 'group-b',
-            name: 'مجموعة ب',
-            commitment_average: null,
-            at_risk_count: 0,
-            submission_rate: null,
-          },
-        ],
-      });
-      expect(groupPerformance.execute).toHaveBeenCalledWith(
-        'teacher-1',
-        'group-a',
-        {},
-        now,
-      );
-      expect(atRisk.execute).toHaveBeenCalledWith('teacher-1', 'group-a', now);
+      expect(result.data).toEqual({ groups });
+      expect(teacherMonitoring.home).toHaveBeenCalledWith('teacher-1', now);
+      expect(listGroups.execute).not.toHaveBeenCalled();
     });
-
-    it('returns an empty group list for an unassigned Teacher (UF §10, no CTA)', async () => {
-      listGroups.execute.mockResolvedValue({ data: [] });
-
+    it('returns an empty group list for an unassigned teacher', async () => {
+      teacherMonitoring.home.mockResolvedValue({ groups: [] });
       const result = await useCase.execute('teacher-1', UserRole.Teacher, now);
-
       expect((result.data as TeacherDashboardDto).groups).toEqual([]);
-      expect(groupPerformance.execute).not.toHaveBeenCalled();
-      expect(atRisk.execute).not.toHaveBeenCalled();
     });
   });
 

@@ -15,6 +15,7 @@ import * as membershipsApi from '@/shared/api/memberships.client';
 import * as quranApi from '@/shared/api/quran.client';
 import * as paymentsApi from '@/shared/api/payments.client';
 import { useAuthStore } from '@/shared/auth';
+import { arabicText } from '@/shared/theme/arabicText';
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/shared/components/ModalSheet', () => ({
@@ -141,6 +142,10 @@ describe('Student daily activities', () => {
     expect(
       screen.getByTestId('home-header-membership').props.children,
     ).toContain('حلقة الفجر');
+    expect(screen.getByTestId('home-header-greeting')).toHaveStyle(arabicText);
+    expect(screen.getByTestId('home-header-membership')).toHaveStyle(
+      arabicText,
+    );
     fireEvent.press(screen.getByTestId('profile-button'));
     expect(mockPush).toHaveBeenCalledWith('/(app)/profile');
     fireEvent.press(screen.getByTestId('student-tab-bar-payment'));

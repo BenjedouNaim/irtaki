@@ -6,10 +6,10 @@ import { typography } from '@/shared/theme/typography';
 import { rowStart } from '@/shared/theme/rtl';
 import { lightColors, useThemeColors } from '@/shared/theme/colors';
 import { arabicText } from '@/shared/theme/arabicText';
+import type { StudentActivities } from '@/shared/api/activities.client';
 import { useStudentActivities } from './useStudentActivities';
 export function StudentProgress() {
-  const { query } = useStudentActivities(),
-    colors = useThemeColors();
+  const { query } = useStudentActivities();
   if (query.isPending) return <SkeletonLoader variant="card" />;
   if (query.isError || !query.data)
     return (
@@ -19,7 +19,15 @@ export function StudentProgress() {
         onRetry={() => void query.refetch()}
       />
     );
-  const { progress: p } = query.data;
+  return <MemorizationProgressGrid progress={query.data.progress} />;
+}
+
+export function MemorizationProgressGrid({
+  progress: p,
+}: {
+  progress: StudentActivities['progress'];
+}) {
+  const colors = useThemeColors();
   const oldColor = lightColors.borderWarning,
     programColor = colors.bgPrimary;
   const programEquiv = p.grid.reduce((sum, h) => sum + h.program, 0);
@@ -28,22 +36,25 @@ export function StudentProgress() {
     p.grid.slice(i * 6, i * 6 + 6),
   );
   return (
-    <View className="gap-4">
-      <View className="rounded-lg bg-surface dark:bg-surface-dark border border-line dark:border-line-dark p-4 gap-3">
-        <Text
-          className={`${typography.headingMd} text-fg dark:text-fg-dark`}
-          style={arabicText}
-        >
-          الأحزاب المكتملة
-        </Text>
-        <Text
-          className={`${typography.displayLg} text-brand dark:text-brand-dark text-right`}
-          style={{ writingDirection: 'ltr' }}
-        >
-          {p.totalComplete} / 60
-        </Text>
+    <View className="gap-3">
+      <View className="rounded-lg bg-surface dark:bg-surface-dark border border-line dark:border-line-dark p-3 gap-2">
+        <View className={`${rowStart} items-center justify-between gap-2`}>
+          <Text
+            className={`${typography.headingSm} flex-1 text-fg dark:text-fg-dark`}
+            style={arabicText}
+          >
+            الأحزاب المكتملة
+          </Text>
+          <Text
+            className={`${typography.headingLg} text-brand dark:text-brand-dark`}
+            style={{ writingDirection: 'ltr' }}
+            accessibilityLabel={`${p.totalComplete} من 60`}
+          >
+            {`\u2066${p.totalComplete} / 60\u2069`}
+          </Text>
+        </View>
         <View
-          className={`${rowStart} h-3 w-full bg-muted dark:bg-muted-dark rounded-full overflow-hidden`}
+          className={`${rowStart} h-2 w-full bg-muted dark:bg-muted-dark rounded-full overflow-hidden`}
         >
           <View
             style={{

@@ -20,7 +20,7 @@ import {
   MemorizedDay,
   OrdinalRange,
   pagesOf,
-  planStudentDay,
+  planStudentDays,
 } from '../domain/student-activity-plan';
 import {
   ActivityRow,
@@ -44,12 +44,17 @@ function invalid(message: string): never {
     message,
   });
 }
-function completedHistory(context: StudentActivityContext): MemorizedDay[] {
+function completedHistory(
+  context: Pick<StudentActivityContext, 'activities'>,
+): MemorizedDay[] {
   return context.activities
     .filter((a) => a.memo_done && a.memo_start !== null && a.memo_end !== null)
     .map((a) => ({ day: a.day, range: [a.memo_start!, a.memo_end!] }));
 }
-function programCoverage(context: StudentActivityContext, today: string) {
+function programCoverage(
+  context: Pick<StudentActivityContext, 'baseline' | 'activities'>,
+  today: string,
+) {
   return compactRanges([
     ...expandRanges(context.baseline),
     ...completedHistory(context)
@@ -83,8 +88,8 @@ function describeRanges(
     pages: Math.round(pagesOf(ranges) * 10) / 10,
   };
 }
-function progress(
-  context: StudentActivityContext,
+export function progress(
+  context: Pick<StudentActivityContext, 'old' | 'baseline' | 'activities'>,
   hizbs: HizbBoundaryRecord[],
   today: string,
 ) {
@@ -125,6 +130,72 @@ function progress(
   });
   return { oldComplete, programComplete, totalComplete, grid };
 }
+export function planForDates(
+  context: StudentActivityContext,
+  dates: readonly string[],
+  surahs: SurahRecord[],
+  hizbs: HizbBoundaryRecord[],
+) {
+  const plans = planStudentDays(
+    {
+      startDate: context.started_at,
+      old: context.old,
+      baseline: context.baseline,
+      history: completedHistory(context),
+      surahs,
+      hizbs,
+      direction: context.memorization_direction,
+    },
+    dates,
+  );
+  return plans.map((plan, i) => {
+    const date = dates[i];
+    const recitation = isoDayOfWeek(date) === context.recitation_day;
+    return {
+      plan,
+      recitation,
+      memo: recitation ? null : plan.memorization,
+      row: {
+        ...(context.activities.find((a) => a.day === date) ?? emptyRow(date)),
+      },
+    };
+  });
+}
+function planForDate(
+  context: StudentActivityContext,
+  date: string,
+  surahs: SurahRecord[],
+  hizbs: HizbBoundaryRecord[],
+) {
+  return planForDates(context, [date], surahs, hizbs)[0];
+}
+export function describeDay(
+  date: string,
+  calculated: ReturnType<typeof planForDate>,
+  surahs: SurahRecord[],
+) {
+  const { plan, recitation, memo, row } = calculated;
+  return {
+    date,
+    recitation,
+    memorization: memo
+      ? {
+          from: position(memo.start, surahs),
+          to: position(row.memo_end ?? memo.end, surahs),
+          max_end_ayah: position(memo.maxEnd, surahs).ayah,
+          completed: row.memo_done,
+        }
+      : null,
+    recent: {
+      ...describeRanges(plan.recent, surahs),
+      completed: row.recent_done,
+    },
+    rotating: {
+      ...describeRanges(plan.rotating, surahs),
+      completed: row.rotating_done,
+    },
+  };
+}
 @Injectable()
 export class StudentActivitiesUseCase {
   constructor(
@@ -142,21 +213,8 @@ export class StudentActivitiesUseCase {
       const today = localDateInTimezone(now, context.timezone);
       if (change && change.date !== today)
         invalid('يمكن تعديل أنشطة اليوم فقط');
-      const plan = planStudentDay({
-        startDate: context.started_at,
-        today,
-        old: context.old,
-        baseline: context.baseline,
-        history: completedHistory(context),
-        surahs,
-        hizbs,
-        direction: context.memorization_direction,
-      });
-      const recitation = isoDayOfWeek(today) === context.recitation_day;
-      const memo = recitation ? null : plan.memorization;
-      const row = {
-        ...(context.activities.find((a) => a.day === today) ?? emptyRow(today)),
-      };
+      const calculated = planForDate(context, today, surahs, hizbs);
+      const { plan, memo, row } = calculated;
       if (change) {
         if (change.activity === 'memorization') {
           if (!memo) invalid('لا يوجد ورد حفظ اليوم');
@@ -208,24 +266,7 @@ export class StudentActivitiesUseCase {
         }
       }
       return {
-        date: today,
-        recitation,
-        memorization: memo
-          ? {
-              from: position(memo.start, surahs),
-              to: position(row.memo_end ?? memo.end, surahs),
-              max_end_ayah: position(memo.maxEnd, surahs).ayah,
-              completed: row.memo_done,
-            }
-          : null,
-        recent: {
-          ...describeRanges(plan.recent, surahs),
-          completed: row.recent_done,
-        },
-        rotating: {
-          ...describeRanges(plan.rotating, surahs),
-          completed: row.rotating_done,
-        },
+        ...describeDay(today, calculated, surahs),
         cycle: {
           start_date: plan.cycle.startDate,
           day: plan.cycle.day,

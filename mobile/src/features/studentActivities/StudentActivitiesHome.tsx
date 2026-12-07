@@ -23,9 +23,9 @@ import type {
   MemorizationPortion,
   RevisionPortion,
 } from '@/shared/api/activities.client';
-const CARD =
+export const ACTIVITY_CARD =
   'w-full rounded-lg border border-line dark:border-line-dark bg-surface dark:bg-surface-dark px-3 py-3 gap-2';
-function TaskTitle({
+export function TaskTitle({
   title,
   icon,
   done,
@@ -36,10 +36,11 @@ function TaskTitle({
   title: string;
   icon: IconName;
   done: boolean;
-  onToggle: () => void;
-  disabled: boolean;
+  onToggle?: () => void;
+  disabled?: boolean;
   completion: string;
 }) {
+  const Status = onToggle ? Pressable : View;
   return (
     <View className={`${rowStart} items-center gap-2 justify-between`}>
       <View className="w-9 h-9 bg-primary-subtle dark:bg-primary-subtle-dark items-center justify-center rounded-full">
@@ -51,10 +52,13 @@ function TaskTitle({
       >
         {title}
       </Text>
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityLabel={title}
-        accessibilityState={{ checked: done, disabled }}
+      <Status
+        accessible={onToggle ? undefined : true}
+        accessibilityRole={onToggle ? 'checkbox' : undefined}
+        accessibilityLabel={
+          onToggle ? title : done ? completion : `${title}، غير مكتمل`
+        }
+        accessibilityState={onToggle ? { checked: done, disabled } : undefined}
         disabled={disabled}
         onPress={onToggle}
         className={`${rowStart} items-center gap-1 min-h-12 px-1`}
@@ -72,7 +76,7 @@ function TaskTitle({
         >
           {done && <Icon name="check" size={16} tone="on-primary" />}
         </View>
-      </Pressable>
+      </Status>
     </View>
   );
 }
@@ -111,7 +115,7 @@ export function StudentActivitiesHome() {
     title: string,
     portion: RevisionPortion & { completed: boolean },
   ) => (
-    <View className={CARD}>
+    <View className={ACTIVITY_CARD}>
       <TaskTitle
         title={title}
         icon="layers"
@@ -179,7 +183,7 @@ export function StudentActivitiesHome() {
         />
       )}
       {data.memorization && (
-        <View className={CARD}>
+        <View className={ACTIVITY_CARD}>
           <TaskTitle
             title="الحفظ"
             icon="book"

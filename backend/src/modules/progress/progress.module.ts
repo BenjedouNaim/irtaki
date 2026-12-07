@@ -21,6 +21,9 @@ import { ProgressController } from './presentation/progress.controller';
 import { CoverageReconciliationService } from './application/reconcile-coverage/coverage-reconciliation.service';
 import { CoverageReconciliationJob } from './infrastructure/jobs/coverage-reconciliation.job';
 
+import { TeacherMonitoringController } from './presentation/teacher-monitoring.controller';
+import { TeacherMonitoringUseCase } from './application/teacher-monitoring.use-case';
+import { TeacherMonitoringRepository } from './infrastructure/teacher-monitoring.repository';
 import { StudentActivitiesController } from './presentation/student-activities.controller';
 import { StudentActivitiesUseCase } from './application/student-activities.use-case';
 import { StudentActivitiesRepository } from './infrastructure/student-activities.repository';
@@ -38,9 +41,12 @@ import { StudentActivitiesRepository } from './infrastructure/student-activities
     QuranController,
     ProgressController,
     StudentActivitiesController,
+    TeacherMonitoringController,
   ],
   providers: [
     StudentActivitiesUseCase,
+    TeacherMonitoringUseCase,
+    TeacherMonitoringRepository,
     StudentActivitiesRepository,
     {
       provide: COVERAGE_REPOSITORY,
@@ -72,6 +78,7 @@ import { StudentActivitiesRepository } from './infrastructure/student-activities
     CoverageReconciliationJob,
   ],
   exports: [
+    TeacherMonitoringUseCase,
     COVERAGE_REPOSITORY,
     CoverageRepository,
     SURAH_REPOSITORY,

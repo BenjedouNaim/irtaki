@@ -631,57 +631,23 @@ describe('GET /me/dashboard (F-DASH-01 / API-009 Integration)', () => {
       .expect(HttpStatus.FORBIDDEN);
   });
 
-  it('Teacher: returns one card per assigned group with its three figures', async () => {
+  it('Teacher: returns assigned groups with recitation days and onboarded student counts only', async () => {
     const data = await readDashboard(teacher, 'Teacher');
-
     expect(Object.keys(data)).toEqual(['groups']);
     const groups = data.groups as Array<Record<string, unknown>>;
     expect(groups).toHaveLength(FIXTURE_GROUPS);
-
     for (const group of groups) {
       expect(Object.keys(group).sort()).toEqual([
-        'at_risk_count',
-        'commitment_average',
         'id',
         'name',
-        'submission_rate',
+        'recitation_day',
+        'student_count',
       ]);
-      expect(typeof group.at_risk_count).toBe('number');
-      expect(
-        group.commitment_average === null ||
-          typeof group.commitment_average === 'number',
-      ).toBe(true);
-      expect(
-        group.submission_rate === null ||
-          typeof group.submission_rate === 'number',
-      ).toBe(true);
+      expect(Number(group.recitation_day)).toBeGreaterThanOrEqual(1);
+      expect(Number(group.recitation_day)).toBeLessThanOrEqual(7);
+      // The old test fixtures have memberships but no onboarding registration.
+      expect(group.student_count).toBe(0);
     }
-  });
-
-  it('Teacher: each card agrees with the group endpoints it composes', async () => {
-    const data = await readDashboard(teacher, 'Teacher');
-    const card = (data.groups as Array<Record<string, unknown>>).find(
-      (g) => g.id === groupIds[0],
-    )!;
-
-    const performance = await request(app.getHttpServer())
-      .get(`/api/v1/groups/${groupIds[0]}/performance`)
-      .set('Authorization', `Bearer ${teacher.accessToken}`)
-      .expect(HttpStatus.OK);
-    const atRisk = await request(app.getHttpServer())
-      .get(`/api/v1/groups/${groupIds[0]}/at-risk`)
-      .set('Authorization', `Bearer ${teacher.accessToken}`)
-      .expect(HttpStatus.OK);
-
-    expect(card.commitment_average).toBe(
-      performance.body.data.commitment_average as number | null,
-    );
-    expect(card.submission_rate).toBe(
-      performance.body.data.submission_rate as number | null,
-    );
-    expect(card.at_risk_count).toBe(atRisk.body.data.length);
-    // The card carries the figures, never the student list behind them.
-    expect(card).not.toHaveProperty('students');
   });
 
   it('Admin: returns exactly four counts', async () => {

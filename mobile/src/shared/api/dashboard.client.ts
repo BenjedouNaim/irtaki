@@ -85,10 +85,8 @@ export type AssistantDashboardDto = NoPerformanceData & {
 export interface TeacherGroupDto {
   id: string;
   name: string;
-  /** Null when no member has a defined score — never 0 (DEC-B04). */
-  commitment_average: number | null;
-  at_risk_count: number;
-  submission_rate: number | null;
+  recitation_day: number;
+  student_count: number;
 }
 
 /** SCR-22 — one card per assigned group and nothing else. */

@@ -121,12 +121,8 @@ export type AssistantDashboardDto = NoPerformanceData & {
 export interface TeacherGroupDto {
   id: string;
   name: string;
-  /** Mean of the members' defined scores; null when none is defined. */
-  commitment_average: number | null;
-  /** Size of the DEC-B05 at-risk set (API-040); a count, never a rate. */
-  at_risk_count: number;
-  /** Pooled over the member set; null when the group had no effective days. */
-  submission_rate: number | null;
+  recitation_day: number;
+  student_count: number;
 }
 
 /** `Teacher` — `{ groups }` and nothing else. */
