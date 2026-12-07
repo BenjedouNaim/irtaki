@@ -4,6 +4,7 @@ import { GroupsModule } from '../groups/groups.module';
 import { IdentityModule } from '../identity/identity.module';
 import { MembershipsModule } from '../memberships/memberships.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { ProgressModule } from '../progress/progress.module';
 import { PerformanceModule } from '../performance/performance.module';
 import { ReportsModule } from '../reports/reports.module';
 import { GetDashboardUseCase } from './application/get-dashboard/get-dashboard.use-case';
@@ -26,11 +27,11 @@ import { DashboardController } from './presentation/dashboard.controller';
  * SA §11's graph is unchanged by this: no module gains a dependency, no
  * cycle is introduced (nothing imports `DashboardModule`), and every read
  * still runs inside the module that owns the table — including scope
- * resolution, which `ListGroupsUseCase` and the two Performance use cases
- * each perform for themselves (TS §15.2).
+ * resolution, which the group, progress and performance use cases
+ * perform for themselves (TS §15.2).
  *
- * `PerformanceModule` is imported for the Student's and Teacher's figures
- * only. It is deliberately unreachable from the Assistant branch of
+ * `PerformanceModule` is imported for the Student's figures. The Teacher
+ * directory is supplied by `ProgressModule`. It is deliberately unreachable from the Assistant branch of
  * `GetDashboardUseCase` (DEC-B09), which the Assistant response type also
  * forbids structurally.
  */
@@ -42,6 +43,7 @@ import { DashboardController } from './presentation/dashboard.controller';
     MembershipsModule,
     PaymentsModule,
     PerformanceModule,
+    ProgressModule,
     ReportsModule,
   ],
   controllers: [DashboardController],

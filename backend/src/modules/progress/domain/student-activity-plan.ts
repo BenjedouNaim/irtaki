@@ -50,7 +50,12 @@ export function hizbsOf(
   ranges: readonly OrdinalRange[],
   hizbs: readonly HizbBoundaryRecord[],
 ) {
-  const selected = new Set(expandRanges(ranges));
+  return hizbsForSelected(new Set(expandRanges(ranges)), hizbs);
+}
+function hizbsForSelected(
+  selected: ReadonlySet<number>,
+  hizbs: readonly HizbBoundaryRecord[],
+) {
   return hizbs.reduce((sum, h) => {
     let selectedWeight = 0,
       total = 0;
@@ -215,72 +220,129 @@ export function dayNumber(date: string) {
 export function dateFromNumber(day: number) {
   return new Date(day * 86400000).toISOString().slice(0, 10);
 }
-export function planStudentDay(input: {
+interface StudentPlanInput {
   startDate: string;
-  today: string;
   old: readonly OrdinalRange[];
   baseline: readonly OrdinalRange[];
   history: readonly MemorizedDay[];
   surahs: readonly SurahOrdinalInfo[];
   hizbs: readonly HizbBoundaryRecord[];
   direction: MemorizationDirection;
-}) {
+}
+
+/**
+ * Plan chronological dates in one pass over the student's history. The cycle
+ * cursor and coverage are request-local; nothing is cached across requests.
+ * The frozen cycling baseline changes only at the start of a new cycle.
+ */
+export function planStudentDays(
+  input: StudentPlanInput,
+  dates: readonly string[],
+) {
   const { surahs, hizbs, direction, baseline, old } = input;
-  const history = input.history
-    .filter((h) => h.day < input.today)
-    .sort((a, b) => a.day.localeCompare(b.day));
-  const today = dayNumber(input.today);
+  if (dates.length === 0) return [];
+  const history = [...input.history].sort((a, b) => a.day.localeCompare(b.day));
+  const chronological = chronologicalCoverage(baseline, [], surahs, direction);
+  const selected = new Set(chronological);
+  let historyIndex = 0;
   let start = dayNumber(input.startDate);
-  if (today < start) throw new Error('Activity date predates membership');
-  for (;;) {
-    const cycleDate = dateFromNumber(start);
-    const before = history.filter((h) => h.day < cycleDate);
-    const chronological = chronologicalCoverage(
-      baseline,
-      before,
-      surahs,
-      direction,
-    );
-    const length = cycleLength(hizbsOf(compactRanges(chronological), hizbs));
-    if (today < start + length) {
-      const recentAtStart = recentTen(chronological);
-      const rotating = chronological
-        .filter((n) => !recentAtStart.has(n))
-        .sort((a, b) => a - b);
-      const portions = divideRevision(rotating, length, surahs);
-      const recent = compactRanges([
-        ...recentAtStart,
-        ...history
-          .filter((h) => h.day >= cycleDate)
-          .flatMap((h) => expandRanges([h.range])),
-      ]);
-      const rotatingRanges = compactRanges(rotating);
-      return {
-        memorization: suggestMemorization(
-          old,
-          baseline,
-          history,
-          surahs,
-          direction,
-        ),
-        recent,
-        rotating: portions[today - start],
-        cycle: {
+  let previousDay = start;
+  let cycle:
+    | {
+        startDate: string;
+        length: number;
+        recentAtStart: Set<number>;
+        portions: OrdinalRange[][];
+        ahzabs: number;
+        pages: number;
+      }
+    | undefined;
+
+  return dates.map((date) => {
+    const today = dayNumber(date);
+    if (today < previousDay)
+      throw new Error(
+        'Activity dates must be chronological and within membership',
+      );
+    previousDay = today;
+
+    if (cycle && today >= start + cycle.length) {
+      start += cycle.length;
+      cycle = undefined;
+    }
+
+    while (!cycle) {
+      const cycleDate = dateFromNumber(start);
+      // Extend the existing chronology only with memorization preceding this
+      // cycle. Each historical range is visited once, not at every cycle.
+      while (
+        historyIndex < history.length &&
+        history[historyIndex].day < cycleDate
+      ) {
+        const [from, to] = history[historyIndex++].range;
+        for (let n = from; n <= to; n++) {
+          if (!selected.has(n)) {
+            selected.add(n);
+            chronological.push(n);
+          }
+        }
+      }
+      const length = cycleLength(hizbsForSelected(selected, hizbs));
+      if (today < start + length) {
+        const recentAtStart = recentTen(chronological);
+        const rotating = chronological
+          .filter((n) => !recentAtStart.has(n))
+          .sort((a, b) => a - b);
+        const rotatingRanges = compactRanges(rotating);
+        cycle = {
           startDate: cycleDate,
-          day: today - start + 1,
           length,
-          portions,
+          recentAtStart,
+          portions: divideRevision(rotating, length, surahs),
           ahzabs: hizbsOf(rotatingRanges, hizbs),
           pages: pagesOf(rotatingRanges),
-        },
-      };
+        };
+      } else {
+        // Same unchanged-cycle skip as the single-day planner.
+        const nextEvent = history[historyIndex];
+        const unchangedUntil = nextEvent
+          ? Math.min(today, dayNumber(nextEvent.day))
+          : today;
+        start +=
+          Math.max(1, Math.floor((unchangedUntil - start) / length)) * length;
+      }
     }
-    const nextEvent = history.find((h) => h.day >= cycleDate);
-    // Skip unchanged cycles over long absences instead of materializing reports.
-    const unchangedUntil = nextEvent
-      ? Math.min(today, dayNumber(nextEvent.day))
-      : today;
-    start +=
-      Math.max(1, Math.floor((unchangedUntil - start) / length)) * length;
-  }
+
+    const activeCycle = cycle;
+    const dailyHistory = history.filter((h) => h.day < date);
+    const recent = compactRanges([
+      ...activeCycle.recentAtStart,
+      ...dailyHistory
+        .filter((h) => h.day >= activeCycle.startDate)
+        .flatMap((h) => expandRanges([h.range])),
+    ]);
+    return {
+      memorization: suggestMemorization(
+        old,
+        baseline,
+        dailyHistory,
+        surahs,
+        direction,
+      ),
+      recent,
+      rotating: activeCycle.portions[today - start],
+      cycle: {
+        startDate: activeCycle.startDate,
+        day: today - start + 1,
+        length: activeCycle.length,
+        portions: activeCycle.portions,
+        ahzabs: activeCycle.ahzabs,
+        pages: activeCycle.pages,
+      },
+    };
+  });
+}
+
+export function planStudentDay(input: StudentPlanInput & { today: string }) {
+  return planStudentDays(input, [input.today])[0];
 }

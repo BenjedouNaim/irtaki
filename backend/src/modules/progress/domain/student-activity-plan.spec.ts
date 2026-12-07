@@ -8,6 +8,9 @@ import {
   expandRanges,
   pagesOf,
   planStudentDay,
+  planStudentDays,
+  dateFromNumber,
+  dayNumber,
   suggestMemorization,
 } from './student-activity-plan';
 const surahs = SURAHS_DATA.map((s) => ({
@@ -111,4 +114,57 @@ describe('student activities', () => {
       ]),
     ).toEqual([[1, end + 3]]);
   });
+  it.each(['forward', 'reverse'] as const)(
+    'matches separate daily plans across cycles, coverage growth and gaps (%s)',
+    (direction) => {
+      const startDate = '2026-01-01';
+      const baseline =
+        direction === 'forward'
+          ? ([
+              [1, 400],
+              [600, 720],
+            ] as const)
+          : ([
+              [4700, 5000],
+              [5700, 6214],
+            ] as const);
+      const old =
+        direction === 'forward'
+          ? ([[401, 420]] as const)
+          : ([[5600, 5620]] as const);
+      const history: { day: string; range: readonly [number, number] }[] = [];
+      const first = dayNumber(startDate);
+      for (let i = 0; i < 120; i++) {
+        // Include long inactivity gaps and uneven memorization sizes.
+        if (i % 7 === 0 || (i >= 30 && i < 60)) continue;
+        const memo = suggestMemorization(
+          old,
+          baseline,
+          history,
+          surahs,
+          direction,
+        );
+        if (!memo) break;
+        history.push({
+          day: dateFromNumber(first + i),
+          range: [memo.start, i % 3 === 0 ? memo.start : memo.end],
+        });
+      }
+      const input = {
+        startDate,
+        old,
+        baseline,
+        history,
+        surahs,
+        hizbs,
+        direction,
+      };
+      const dates = [
+        0, 1, 28, 29, 30, 32, 60, 75, 76, 77, 78, 79, 80, 81, 119, 120,
+      ].map((i) => dateFromNumber(first + i));
+      expect(planStudentDays(input, dates)).toEqual(
+        dates.map((today) => planStudentDay({ ...input, today })),
+      );
+    },
+  );
 });

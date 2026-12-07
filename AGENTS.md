@@ -156,6 +156,32 @@ operator action, retaining Quran reference data and the Google Play reviewer
 fixtures; the reviewer direction must be set explicitly before release.
 Specification reconciliation is a separate flagged documentation task.
 
+## Approved teacher monitoring transition (2026-12-07)
+
+Ayoub approved a read-only monitoring experience, without attendance management,
+grading, penalties, generated reports, or activity scores. Teacher home lists
+assigned active حلقات with name, recitation day and the number of active students
+who completed onboarding (not unclaimed roster links). Sort by nearest upcoming
+recitation day, including today, using Africa/Tunis calendar dates. Group detail
+shows the current recitation-anchored week and each student's completed/expected
+counts for memorization, recent revision and rotating revision; exclude future,
+pre-membership and unassigned activity dates from denominators. If no activity is
+assigned, show a dash, not a failing score. Student detail has النشاط and التقدّم
+tabs; activity history shows daily portions and read-only completion, with prior
+week navigation bounded by membership start. Day detail displays all exact ranges
+using the student card language. Progress reuses the current 60-hizb grid and
+old/program coverage. The teacher's calendar is Tunisia time; student activity
+records remain in their existing local date system.
+
+The Teacher branch of `GET /me/dashboard` is replaced with a simple directory;
+`GET /groups/{id}/activities` and `GET /memberships/{id}/activities?week_offset=N`
+are newly approved Teacher-only read contracts, scoped to assigned active groups
+and onboarded active memberships. Historical portions are derived from the existing
+onboarding baseline and chronological activity records; no new tables or generated
+reports. Legacy teacher report routes redirect to student monitoring; shared legacy
+staff/recovery and enrollment API implementations remain for the separate
+administration reconciliation. No production data change is authorized by this work.
+
 ## 1. What Irtaki Is
 
 A mobile app for managing **one** Quran memorization center in Tunisia — enrollment, group management, daily/weekly reporting, performance tracking, offline payment tracking. Single-tenant by design (no multi-center support — see §13). Data must legally stay in Tunisia; this is why hosting is self-hosted Tunisian VPS, not a foreign cloud (see §8).

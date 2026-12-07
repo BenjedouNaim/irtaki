@@ -5,6 +5,8 @@ import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
+import type { TeacherMonitoringUseCase } from '../../src/modules/progress/application/teacher-monitoring.use-case';
+import type { TeacherDashboardDto } from '../../src/modules/dashboard/application/get-dashboard/dashboard-response.dto';
 import type { StudentActivitiesUseCase } from '../../src/modules/progress/application/student-activities.use-case';
 import { signInFixture } from '../shared/firebase-fixtures';
 import { stopScheduledJobs } from '../shared/scheduled-jobs';
@@ -233,6 +235,16 @@ describe('Onboarding — roster claim and registration', () => {
         .set('Authorization', `Bearer ${body.access_token}`)
         .send({ old_coverage: [], program_coverage: [] })
         .expect(403);
+      if (person.email !== 'teacher1@irtaki.tn') {
+        for (const path of [
+          `/api/v1/groups/${groupId}/activities`,
+          `/api/v1/memberships/${member.id}/activities`,
+        ])
+          await http()
+            .get(path)
+            .set('Authorization', `Bearer ${body.access_token}`)
+            .expect(403);
+      }
       if (person.email === 'teacher1@irtaki.tn')
         await http()
           .get(`/api/v1/memberships/${member.id}/performance`)
@@ -244,6 +256,92 @@ describe('Onboarding — roster claim and registration', () => {
             });
           });
     }
+    const { body: teacher } = await signInFixture(app, 'teacher1@irtaki.tn');
+    await link('+21620123461'); // unclaimed roster numbers must not count.
+    const teacherAuth = `Bearer ${teacher.access_token}`;
+    await http()
+      .get(`/api/v1/groups/${groupId}/activities`)
+      .set('Authorization', teacherAuth)
+      .expect(200)
+      .expect((r) => {
+        const result = r.body as Awaited<
+          ReturnType<TeacherMonitoringUseCase['group']>
+        >;
+        expect(result.group.id).toBe(groupId);
+        expect(
+          result.students.find((student) => student.membership_id === member.id)
+            ?.counts,
+        ).toEqual({
+          memorization: { completed: 0, expected: 1 },
+          recent: { completed: 1, expected: 1 },
+          rotating: { completed: 1, expected: 1 },
+        });
+      });
+    await http()
+      .get(`/api/v1/memberships/${member.id}/activities`)
+      .set('Authorization', teacherAuth)
+      .expect(200)
+      .expect((r) => {
+        const result = r.body as Awaited<
+          ReturnType<TeacherMonitoringUseCase['student']>
+        >;
+        expect(result).toMatchObject({
+          membership_id: member.id,
+          week_offset: 0,
+          has_previous: false,
+        });
+        expect(
+          result.days.find((d) => d.date === plan.date)?.activity,
+        ).toMatchObject({
+          recent: { ...plan.recent, completed: true },
+          rotating: { ...plan.rotating, completed: true },
+        });
+      });
+    await http()
+      .get('/api/v1/me/dashboard')
+      .set('Authorization', teacherAuth)
+      .expect(200)
+      .expect((r) => {
+        const result = r.body as { data: TeacherDashboardDto };
+        expect(
+          result.data.groups.find((g) => g.id === groupId)?.student_count,
+        ).toBe(2);
+      });
+    await http()
+      .get(`/api/v1/memberships/${member.id}/activities?week_offset=1`)
+      .set('Authorization', teacherAuth)
+      .expect(422);
+    await http()
+      .get(`/api/v1/groups/${uuidv7()}/activities`)
+      .set('Authorization', teacherAuth)
+      .expect(403);
+    await http()
+      .get(`/api/v1/memberships/${uuidv7()}/activities`)
+      .set('Authorization', teacherAuth)
+      .expect(403);
+    await http()
+      .get(`/api/v1/groups/${groupId}/activities`)
+      .set('Authorization', token)
+      .expect(403);
+    await http()
+      .get(`/api/v1/memberships/${member.id}/activities`)
+      .set('Authorization', token)
+      .expect(403);
+    const { body: otherTeacher } = await signInFixture(
+      app,
+      'teacher2@irtaki.tn',
+    );
+    const otherAuth = `Bearer ${otherTeacher.access_token}`;
+    await http()
+      .get(`/api/v1/groups/${groupId}/activities`)
+      .set('Authorization', otherAuth)
+      .expect(403);
+    await http()
+      .get(`/api/v1/memberships/${member.id}/activities`)
+      .set('Authorization', otherAuth)
+      .expect(403);
+    await http().get(`/api/v1/groups/${groupId}/activities`).expect(401);
+    await http().get(`/api/v1/memberships/${member.id}/activities`).expect(401);
     await http().get('/api/v1/me/activities').expect(401);
     expect(
       await db.query('SELECT id FROM daily_reports WHERE membership_id=$1', [

@@ -7,6 +7,7 @@ import {
   greetingForHour,
 } from '@/features/dailyReports/utils/arabicDate';
 import { typography } from '@/shared/theme/typography';
+import { arabicText } from '@/shared/theme/arabicText';
 import { itemsStart, rowStart } from '@/shared/theme/rtl';
 import { useMe } from '../hooks/useMe';
 import { useMyMembership } from '../hooks/useMyMembership';
@@ -15,6 +16,7 @@ export interface HomeHeaderProps {
   /** Avatar tap → SCR-34 Profile/Account. */
   onOpenProfile: () => void;
   showBrand?: boolean;
+  showMembership?: boolean;
   /** Injected for deterministic greetings in specs; defaults to now. */
   now?: () => Date;
   testID?: string;
@@ -40,11 +42,12 @@ export function describeMembership(
 export function HomeHeader({
   onOpenProfile,
   showBrand = false,
+  showMembership = true,
   now = () => new Date(),
   testID = 'home-header',
 }: HomeHeaderProps) {
   const me = useMe();
-  const membership = useMyMembership();
+  const membership = useMyMembership(showMembership);
 
   const loading =
     (me.isLoading && !me.data) || (membership.isLoading && !membership.data);
@@ -72,7 +75,7 @@ export function HomeHeader({
   const firstName = fullName?.split(/\s+/)[0] ?? null;
   const initial = fullName ? Array.from(fullName)[0] : null;
   const greeting = greetingForHour(now().getHours());
-  const group = membership.data?.group;
+  const group = showMembership ? membership.data?.group : undefined;
 
   return (
     <View
@@ -104,7 +107,8 @@ export function HomeHeader({
         <Text
           testID={`${testID}-greeting`}
           numberOfLines={1}
-          className={`w-full ${typography.headingLg} text-right text-fg dark:text-fg-dark`}
+          className={`w-full ${typography.headingLg} text-fg dark:text-fg-dark`}
+          style={arabicText}
           accessibilityRole="header"
         >
           {firstName ? `${greeting}، ${firstName}` : greeting}
@@ -113,7 +117,8 @@ export function HomeHeader({
           <Text
             testID={`${testID}-membership`}
             numberOfLines={1}
-            className={`w-full ${typography.bodySm} text-right text-fg-secondary dark:text-fg-secondary-dark`}
+            className={`w-full ${typography.bodySm} text-fg-secondary dark:text-fg-secondary-dark`}
+            style={arabicText}
           >
             {describeMembership(group.name, group.recitation_day)}
           </Text>

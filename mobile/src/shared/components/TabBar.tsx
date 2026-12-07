@@ -45,6 +45,8 @@ export interface TabBarProps {
 
 /** 84 − 10 (top pad) − 52 (tab content) = the space Figma leaves for the home indicator. */
 const DEFAULT_BOTTOM_INSET = 22;
+/** Visual breathing room above the system navigation area, even when the stack already supplies the inset. */
+const BOTTOM_PADDING = 10;
 
 /**
  * Figma TabBar (10:151). Student: Home · Progress · Payment. Assistant:
@@ -67,7 +69,7 @@ export function TabBar({
       testID={testID}
       accessibilityRole="tablist"
       className={`${rowStart} items-start w-full pt-[10px] bg-surface dark:bg-surface-dark border-t border-line dark:border-line-dark`}
-      style={[{ paddingBottom: bottomInset }, style]}
+      style={[{ paddingBottom: bottomInset + BOTTOM_PADDING }, style]}
     >
       {tabs.map((tab) => {
         const active = tab.key === activeKey;

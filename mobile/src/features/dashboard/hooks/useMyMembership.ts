@@ -16,10 +16,11 @@ export function myMembershipQueryKey(userId?: string | null) {
  * absent subtitle, never an error banner: the Daily CTA already states the
  * reason (API-029 `block_reason`).
  */
-export function useMyMembership() {
+export function useMyMembership(enabled = true) {
   const userId = useAuthStore((s) => s.userId);
   return useQuery<OwnMembershipDto, Error>({
     queryKey: myMembershipQueryKey(userId),
     queryFn: getMyMembership,
+    enabled,
   });
 }

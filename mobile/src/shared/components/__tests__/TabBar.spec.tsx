@@ -34,6 +34,11 @@ describe('TabBar (Figma 10:151)', () => {
     ).toBe(true);
   });
 
+  it('preserves breathing room when the stack already handles the system inset', () => {
+    render(<TabBar activeKey="home" onSelect={jest.fn()} bottomInset={0} />);
+    expect(screen.getByTestId('tab-bar')).toHaveStyle({ paddingBottom: 10 });
+  });
+
   it('paints the active label text/brand semibold and the rest tertiary', () => {
     render(<TabBar role="student" activeKey="payment" onSelect={jest.fn()} />);
 
