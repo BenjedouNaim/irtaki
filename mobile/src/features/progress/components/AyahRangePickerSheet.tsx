@@ -112,8 +112,12 @@ export function AyahRangePickerSheet({
       .normalize('NFD')
       .replace(/[\u064B-\u065F\u0670]/g, '')
       .replace(/[أإآ]/g, 'ا');
+  // Reset on close, not on open. A native dismissal (back/swipe) while a surah
+  // list is open leaves `editing` set; resetting only after reopening presented
+  // the tall Android sheet and then immediately re-presented it compact, a
+  // double navigation that crashes expo-router. Reopening must start compact.
   useEffect(() => {
-    if (visible) {
+    if (!visible) {
       setFrom(null);
       setTo(null);
       setEditing(null);
