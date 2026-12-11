@@ -198,6 +198,7 @@ export function AyahRangePickerSheet({
             data={filtered}
             keyExtractor={(s) => String(s.number)}
             keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
             style={{ flex: 1 }}
             contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
             renderItem={({ item }) => {
