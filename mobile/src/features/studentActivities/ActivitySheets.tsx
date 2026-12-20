@@ -14,6 +14,7 @@ import type {
   MemorizationPortion,
 } from '@/shared/api/activities.client';
 import type { SurahDto } from '@/shared/api/quran.client';
+import { memorizationRangePageLabel } from './activity-pages';
 export const surahName = (surahs: readonly SurahDto[], n: number) =>
   surahs.find((s) => s.number === n)?.name_ar ?? String(n);
 export const segmentLabel = (count: number) =>
@@ -194,6 +195,7 @@ function MemoEditor({
   const n = Number(value),
     valid =
       /^\d+$/.test(value) && n >= memo.from.ayah && n <= memo.max_end_ayah;
+  const pageEstimate = valid && memorizationRangePageLabel(memo, n);
   const step = (delta: number) =>
     setValue((current) =>
       String(
@@ -255,6 +257,13 @@ function MemoEditor({
           </View>
         </View>
       </View>
+      {pageEstimate && (
+        <Text
+          className={`${typography.bodySm} text-center text-fg-secondary dark:text-fg-secondary-dark`}
+        >
+          {pageEstimate}
+        </Text>
+      )}
       {error && (
         <Banner
           tone="error"

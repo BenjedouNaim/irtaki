@@ -5,6 +5,11 @@ import {
 } from '@nestjs/common';
 import { AyahPosition } from '../domain/ayah-position';
 import {
+  REQUIRED_REPETITIONS,
+  validSessionTiming,
+  type SessionTiming,
+} from '../domain/session-timing';
+import {
   type ISurahRepository,
   SURAH_REPOSITORY,
   type SurahRecord,
@@ -15,7 +20,9 @@ import {
   type HizbBoundaryRecord,
 } from '../domain/hizb-boundary.repository.interface';
 import {
+  ayahPageWeight,
   compactRanges,
+  dayNumber,
   expandRanges,
   MemorizedDay,
   OrdinalRange,
@@ -28,15 +35,33 @@ import {
   StudentActivityContext,
 } from '../infrastructure/student-activities.repository';
 import {
+  addDays,
   localDateInTimezone,
   isoDayOfWeek,
 } from '../../reports/domain/local-date';
+import { reportingWeekContaining } from '../../reports/domain/reporting-week';
+
+export const CENTER_TIMEZONE = 'Africa/Tunis';
+type HistoryContext = Omit<StudentActivityContext, 'memorization_direction'> & {
+  memorization_direction:
+    StudentActivityContext['memorization_direction'] | null;
+};
+
+export const STUDENT_ACTIVITY_KINDS = [
+  'memorization',
+  'repetition',
+  'tafsir',
+  'recent',
+  'rotating',
+] as const;
 
 export interface ActivityChange {
   date: string;
-  activity: 'memorization' | 'recent' | 'rotating';
+  activity: (typeof STUDENT_ACTIVITY_KINDS)[number];
   completed?: boolean;
   end_ayah?: number;
+  timing?: SessionTiming;
+  repetitions?: number;
 }
 function invalid(message: string): never {
   throw new UnprocessableEntityException({
@@ -68,6 +93,9 @@ function emptyRow(today: string): ActivityRow {
     memo_start: null,
     memo_end: null,
     memo_done: false,
+    memo_timing: null,
+    repetition_timing: null,
+    tafsir_done: false,
     recent_done: false,
     rotating_done: false,
   };
@@ -148,16 +176,35 @@ export function planForDates(
     },
     dates,
   );
+  let activityIndex = 0;
+  let previousRange: ActivityRow | undefined;
   return plans.map((plan, i) => {
     const date = dates[i];
     const recitation = isoDayOfWeek(date) === context.recitation_day;
+    const memo = recitation ? null : plan.memorization;
+    while (
+      activityIndex < context.activities.length &&
+      context.activities[activityIndex].day < date
+    ) {
+      const previous = context.activities[activityIndex++];
+      if (previous.memo_start !== null) previousRange = previous;
+    }
+    const saved = context.activities[activityIndex];
+    const row = saved?.day === date ? { ...saved } : emptyRow(date);
+    // Carry the unfinished range, including an edited endpoint, into the next
+    // memorization day. The two completion records belong to the current day.
+    const carriedEnd =
+      memo &&
+      previousRange?.memo_start === memo.start &&
+      !previousRange.memo_done
+        ? previousRange.memo_end
+        : null;
     return {
       plan,
       recitation,
-      memo: recitation ? null : plan.memorization,
-      row: {
-        ...(context.activities.find((a) => a.day === date) ?? emptyRow(date)),
-      },
+      memo,
+      row,
+      assignedEnd: carriedEnd ?? memo?.end,
     };
   });
 }
@@ -174,16 +221,28 @@ export function describeDay(
   calculated: ReturnType<typeof planForDate>,
   surahs: SurahRecord[],
 ) {
-  const { plan, recitation, memo, row } = calculated;
+  const { plan, recitation, memo, row, assignedEnd } = calculated;
   return {
     date,
     recitation,
     memorization: memo
       ? {
           from: position(memo.start, surahs),
-          to: position(row.memo_end ?? memo.end, surahs),
+          to: position(row.memo_end ?? assignedEnd ?? memo.end, surahs),
           max_end_ayah: position(memo.maxEnd, surahs).ayah,
           completed: row.memo_done,
+          hifdh: {
+            completed: row.memo_done || row.memo_timing !== null,
+            timing: row.memo_timing,
+          },
+          repetition:
+            row.memo_done && row.memo_timing === null
+              ? null
+              : {
+                  completed: row.repetition_timing !== null,
+                  timing: row.repetition_timing,
+                },
+          tafsir: { completed: row.tafsir_done },
         }
       : null,
     recent: {
@@ -196,6 +255,125 @@ export function describeDay(
     },
   };
 }
+
+export function describeActivityDays(
+  student: HistoryContext,
+  weekStart: string,
+  today: string,
+  surahs: SurahRecord[],
+  hizbs: HizbBoundaryRecord[],
+) {
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const direction = student.memorization_direction;
+  if (!direction) return dates.map((date) => ({ date, activity: null }));
+  const eligibleDates = dates.filter(
+    (date) => date >= student.started_at && date <= today,
+  );
+  const plans = planForDates(
+    { ...student, memorization_direction: direction },
+    eligibleDates,
+    surahs,
+    hizbs,
+  );
+  const activities = new Map(
+    eligibleDates.map((date, i) => [date, describeDay(date, plans[i], surahs)]),
+  );
+  return dates.map((date) => ({
+    date,
+    activity: activities.get(date) ?? null,
+  }));
+}
+
+const weeklyKinds = ['memorization', 'recent', 'rotating'] as const;
+
+export function countWeek(
+  days: readonly { activity: ReturnType<typeof describeDay> | null }[],
+) {
+  const counts = {
+    memorization: { completed: 0, expected: 0 },
+    recent: { completed: 0, expected: 0 },
+    rotating: { completed: 0, expected: 0 },
+  };
+  for (const { activity } of days) {
+    if (!activity) continue;
+    for (const kind of weeklyKinds) {
+      const assigned =
+        kind === 'memorization'
+          ? activity.memorization !== null
+          : activity[kind].ranges.length > 0;
+      if (!assigned) continue;
+      counts[kind].expected++;
+      if (activity[kind]?.completed) counts[kind].completed++;
+    }
+  }
+  return counts;
+}
+
+export function summarizeActivityWeek(
+  student: Pick<StudentActivityContext, 'activities'>,
+  days: ReturnType<typeof describeActivityDays>,
+  surahs: SurahRecord[],
+) {
+  const creditedDays = new Set(
+    days
+      .filter(({ activity }) => activity?.memorization?.completed)
+      .map(({ date }) => date),
+  );
+  const creditedRanges = completedHistory(student)
+    .filter(({ day }) => creditedDays.has(day))
+    .map(({ range }) => range);
+  const reviewedPages = { recent: 0, rotating: 0 };
+  for (const { activity } of days) {
+    for (const kind of ['recent', 'rotating'] as const) {
+      const portion = activity?.[kind];
+      if (!portion?.completed) continue;
+      reviewedPages[kind] += pagesOf(
+        portion.ranges.map(({ from, to }) => [
+          AyahPosition.fromSurahAyah(from.surah, from.ayah, surahs).ordinal,
+          AyahPosition.fromSurahAyah(to.surah, to.ayah, surahs).ordinal,
+        ]),
+      );
+    }
+  }
+  return {
+    counts: countWeek(days),
+    memorized_pages: pagesOf(creditedRanges),
+    reviewed_pages: reviewedPages,
+  };
+}
+
+function pageEstimatesForEndpoints(start: number, maxEnd: number) {
+  let pages = 0;
+  return Array.from({ length: maxEnd - start + 1 }, (_, index) => {
+    pages += ayahPageWeight(start + index);
+    return pages;
+  });
+}
+
+export function selectActivityWeek(
+  student: Pick<HistoryContext, 'recitation_day' | 'started_at'>,
+  centerToday: string,
+  offset: number,
+) {
+  const current = reportingWeekContaining(centerToday, student.recitation_day);
+  const first = reportingWeekContaining(
+    student.started_at,
+    student.recitation_day,
+  );
+  const maxOffset = Math.max(
+    0,
+    (dayNumber(current.weekStart) - dayNumber(first.weekStart)) / 7,
+  );
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > maxOffset)
+    invalid('الأسبوع المحدد غير صالح');
+  return {
+    week_start: addDays(current.weekStart, -7 * offset),
+    week_end: addDays(current.weekEnd, -7 * offset),
+    week_offset: offset,
+    has_previous: offset < maxOffset,
+  };
+}
+
 @Injectable()
 export class StudentActivitiesUseCase {
   constructor(
@@ -204,6 +382,39 @@ export class StudentActivitiesUseCase {
     @Inject(HIZB_BOUNDARY_REPOSITORY)
     private readonly hizbs: IHizbBoundaryRepository,
   ) {}
+  async history(userId: string, offset: number, now = new Date()) {
+    const [surahs, hizbs] = await Promise.all([
+      this.surahs.findAll(),
+      this.hizbs.findAll(),
+    ]);
+    return this.repository.read(userId, async (student, manager) => {
+      const today = localDateInTimezone(now, student.timezone);
+      const week = selectActivityWeek(
+        student,
+        localDateInTimezone(now, CENTER_TIMEZONE),
+        offset,
+      );
+      const days = describeActivityDays(
+        student,
+        week.week_start,
+        today,
+        surahs,
+        hizbs,
+      );
+      return {
+        ...week,
+        today,
+        timezone: student.timezone,
+        attendance: await this.repository.attendance(
+          manager,
+          student.membership_id,
+          week.week_start,
+        ),
+        days,
+        summary: summarizeActivityWeek(student, days, surahs),
+      };
+    });
+  }
   async execute(userId: string, change?: ActivityChange, now = new Date()) {
     const [surahs, hizbs] = await Promise.all([
       this.surahs.findAll(),
@@ -214,39 +425,83 @@ export class StudentActivitiesUseCase {
       if (change && change.date !== today)
         invalid('يمكن تعديل أنشطة اليوم فقط');
       const calculated = planForDate(context, today, surahs, hizbs);
-      const { plan, memo, row } = calculated;
+      const { plan, memo, row, assignedEnd } = calculated;
       if (change) {
-        if (change.activity === 'memorization') {
+        const previousCredit = row.memo_done;
+        const previousEnd = row.memo_end;
+        if (
+          change.activity === 'memorization' ||
+          change.activity === 'repetition'
+        ) {
           if (!memo) invalid('لا يوجد ورد حفظ اليوم');
-          if (change.completed === undefined && change.end_ayah === undefined)
-            invalid('لم يتم تحديد التعديل');
+          if (change.completed !== undefined)
+            invalid('حدّث التطبيق لتسجيل الحفظ والتكرار');
+          const timing = change.timing;
+          if (change.activity === 'memorization') {
+            if (
+              change.repetitions !== undefined ||
+              (!timing && change.end_ayah === undefined)
+            )
+              invalid('التعديل غير صالح');
+            if (timing && !row.memo_timing && !row.memo_done) {
+              if (!validSessionTiming(timing, today, context.timezone, now))
+                invalid('أدخل وقتًا صالحًا للبدء والانتهاء');
+              row.memo_timing = timing;
+            }
+          } else {
+            if (
+              change.end_ayah !== undefined ||
+              !timing ||
+              change.repetitions !== REQUIRED_REPETITIONS
+            )
+              invalid('أكمل 50 تكرارًا في مجلس واحد');
+            if (!row.repetition_timing) {
+              if (!row.memo_timing || row.memo_done)
+                invalid('أتمّ الحفظ أولًا');
+              if (!validSessionTiming(timing, today, context.timezone, now))
+                invalid('أدخل وقتًا صالحًا للبدء والانتهاء');
+              row.repetition_timing = timing;
+              row.memo_done = true;
+            }
+          }
+
           const start = position(memo.start, surahs);
           const end =
             change.end_ayah === undefined
-              ? (row.memo_end ?? memo.end)
+              ? (row.memo_end ?? assignedEnd ?? memo.end)
               : memo.start + change.end_ayah - start.ayah;
           if (end < memo.start || end > memo.maxEnd)
             invalid('مقطع الحفظ غير صالح');
           row.memo_start = memo.start;
           row.memo_end = end;
-          if (change.completed !== undefined) row.memo_done = change.completed;
         } else {
-          if (change.completed === undefined || change.end_ayah !== undefined)
-            invalid('التعديل غير صالح');
           if (
-            (change.activity === 'recent' ? plan.recent : plan.rotating)
-              .length === 0
+            change.completed === undefined ||
+            change.end_ayah !== undefined ||
+            change.timing !== undefined ||
+            change.repetitions !== undefined
           )
-            invalid('لا يوجد ورد مراجعة اليوم');
-          if (change.activity === 'recent') row.recent_done = change.completed;
-          else row.rotating_done = change.completed;
+            invalid('التعديل غير صالح');
+          if (change.activity === 'tafsir') {
+            if (!memo) invalid('لا يوجد ورد تفسير اليوم');
+            row.tafsir_done = change.completed;
+          } else {
+            if (plan[change.activity].length === 0)
+              invalid('لا يوجد ورد مراجعة اليوم');
+            if (change.activity === 'recent')
+              row.recent_done = change.completed;
+            else row.rotating_done = change.completed;
+          }
         }
         await this.repository.write(manager, context.membership_id, row);
         context.activities = context.activities
           .filter((a) => a.day !== today)
           .concat(row)
           .sort((a, b) => a.day.localeCompare(b.day));
-        if (change.activity === 'memorization') {
+        if (
+          row.memo_done &&
+          (!previousCredit || previousEnd !== row.memo_end)
+        ) {
           const ranges = programCoverage(context, today);
           const selected = new Set(expandRanges(ranges));
           const complete = hizbs.filter((h) => {
@@ -265,8 +520,20 @@ export class StudentActivitiesUseCase {
           );
         }
       }
+      const day = describeDay(today, calculated, surahs);
       return {
-        ...describeDay(today, calculated, surahs),
+        ...day,
+        memorization:
+          day.memorization && memo
+            ? {
+                ...day.memorization,
+                page_estimates: pageEstimatesForEndpoints(
+                  memo.start,
+                  memo.maxEnd,
+                ),
+              }
+            : null,
+        timezone: context.timezone,
         cycle: {
           start_date: plan.cycle.startDate,
           day: plan.cycle.day,

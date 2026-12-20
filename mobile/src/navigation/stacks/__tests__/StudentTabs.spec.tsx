@@ -1,4 +1,5 @@
 import React from 'react';
+import { Linking } from 'react-native';
 import {
   cleanup,
   render,
@@ -8,6 +9,7 @@ import {
 } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StudentTabs } from '../StudentTabs';
+import StudentActivityDayRoute from '@/app/(app)/student/activity-day';
 import { RevisionCycleScreen } from '@/features/studentActivities/RevisionCycleScreen';
 import * as activities from '@/shared/api/activities.client';
 import * as meApi from '@/shared/api/me.client';
@@ -17,7 +19,10 @@ import * as paymentsApi from '@/shared/api/payments.client';
 import { useAuthStore } from '@/shared/auth';
 import { arabicText } from '@/shared/theme/arabicText';
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush }),
+  useLocalSearchParams: () => ({ date: '2026-12-06', offset: '0' }),
+}));
 jest.mock('@/shared/components/ModalSheet', () => ({
   ModalSheet: ({
     title,
@@ -41,11 +46,15 @@ jest.mock('@/shared/api/quran.client');
 jest.mock('@/shared/api/payments.client');
 const data: activities.StudentActivities = {
   date: '2026-12-06',
+  timezone: 'Africa/Tunis',
   recitation: false,
   memorization: {
     from: { surah: 2, ayah: 1 },
     to: { surah: 2, ayah: 5 },
     max_end_ayah: 285,
+    hifdh: { completed: false, timing: null },
+    repetition: { completed: false, timing: null },
+    tafsir: { completed: false },
     completed: false,
   },
   recent: {
@@ -132,6 +141,7 @@ describe('Student daily activities', () => {
   afterEach(() => {
     cleanup();
     client?.clear();
+    jest.restoreAllMocks();
   });
   it('retains the greeting, profile link and payment tab', async () => {
     launch();
@@ -152,6 +162,92 @@ describe('Student daily activities', () => {
     expect(await screen.findByText('الدفع قريبًا')).toBeTruthy();
     expect(paymentsApi.getMyPayments).not.toHaveBeenCalled();
   });
+  it('opens weekly history, shows saved attendance, and opens the selected day', async () => {
+    const history: activities.StudentActivityWeek = {
+      today: data.date,
+      timezone: data.timezone,
+      week_start: '2026-12-05',
+      week_end: '2026-12-11',
+      week_offset: 0,
+      has_previous: true,
+      attendance: null,
+      summary: {
+        counts: {
+          memorization: { completed: 4, expected: 6 },
+          recent: { completed: 5, expected: 6 },
+          rotating: { completed: 0, expected: 6 },
+        },
+        memorized_pages: 2.49,
+        reviewed_pages: { recent: 51.3, rotating: 0 },
+      },
+      days: [
+        { date: '2026-12-05', activity: null },
+        { date: data.date, activity: data },
+      ],
+    };
+    const previousDay = '2026-11-29';
+    jest
+      .mocked(activities.getStudentActivityWeek)
+      .mockImplementation(async (offset) =>
+        offset === 0
+          ? history
+          : {
+              ...history,
+              week_start: '2026-11-28',
+              week_end: '2026-12-04',
+              week_offset: 1,
+              has_previous: false,
+              attendance: false,
+              days: [
+                { date: previousDay, activity: { ...data, date: previousDay } },
+              ],
+            },
+      );
+
+    launch();
+    fireEvent.press(screen.getByRole('tab', { name: 'السجلّ' }));
+    expect(await screen.findByText('لم يُسجّل الحضور')).toBeTruthy();
+    expect(screen.getByText('الحفظ والتكرار')).toBeTruthy();
+    expect(screen.getByText('4 من 6')).toBeTruthy();
+    expect(screen.getByText('نحو 2.5 صفحة')).toBeTruthy();
+    expect(screen.getByText('نحو 51.3 صفحة')).toBeTruthy();
+    expect(screen.getByText('0 صفحة')).toBeTruthy();
+    expect(screen.queryByTestId('student-day-2026-12-05')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'الأسبوع التالي' }),
+    ).toBeDisabled();
+    fireEvent.press(screen.getByRole('button', { name: 'الأسبوع السابق' }));
+    expect(await screen.findByText('غائب')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'الأسبوع السابق' }),
+    ).toBeDisabled();
+    expect(screen.getByText('البقرة، 1 إلى 5')).toBeTruthy();
+    fireEvent.press(screen.getByTestId(`student-day-${previousDay}`));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/(app)/student/activity-day',
+      params: { date: previousDay, offset: '1' },
+    });
+    fireEvent.press(screen.getByRole('button', { name: 'الأسبوع التالي' }));
+    expect(await screen.findByText('لم يُسجّل الحضور')).toBeTruthy();
+    expect(activities.updateStudentActivity).not.toHaveBeenCalled();
+  });
+  it('shows unfinished tafsir as an optional read-only task in the student day', async () => {
+    jest.mocked(activities.getStudentActivityWeek).mockResolvedValueOnce({
+      today: data.date,
+      timezone: data.timezone,
+      week_start: '2026-12-05',
+      week_end: '2026-12-11',
+      week_offset: 0,
+      has_previous: false,
+      attendance: null,
+      days: [{ date: data.date, activity: data }],
+    });
+    launch(<StudentActivityDayRoute />);
+    expect(await screen.findByText('التفسير')).toBeTruthy();
+    expect(screen.getByText('اختياري')).toBeTruthy();
+    expect(screen.getByLabelText('التفسير، غير مكتمل')).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'التفسير' })).toBeNull();
+  });
   it('shows the three tasks, only completed labels appear after marking', async () => {
     launch();
     await screen.findByText('ورد اليوم');
@@ -171,15 +267,167 @@ describe('Student daily activities', () => {
     });
   });
   it('hides memorization on recitation day', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     jest
       .mocked(activities.getStudentActivities)
       .mockResolvedValue({ ...data, recitation: true, memorization: null });
     launch();
     await screen.findByText('ورد اليوم');
-    expect(screen.queryByRole('checkbox', { name: 'الحفظ' })).toBeNull();
+    expect(screen.queryByTestId('open-hifdh-session')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'اقرأ التفسير' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'التفسير' })).toBeNull();
     expect(
       screen.getByRole('checkbox', { name: 'مراجعة المحفوظ الحديث' }),
     ).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'مشاركة على واتساب' }));
+    const draft = new URL(open.mock.calls[0][0]).searchParams.get('text');
+    expect(draft).toContain('*اليوم يوم التسميع*');
+    expect(draft).not.toContain('*الحفظ*');
+    expect(draft).not.toContain('*التكرار*');
+    expect(draft).not.toContain('التفسير');
+    expect(draft).toContain('❌ *مراجعة المحفوظ الحديث*');
+  });
+  it.each([
+    { surah: 1, start: 1, reader: 2 },
+    { surah: 5, start: 2, reader: 1 },
+    { surah: 114, start: 3, reader: 3 },
+  ])(
+    'opens the tafsir reader for Madani-last $surah:$start at $reader',
+    async ({ surah, start, reader }) => {
+      const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+      jest.mocked(activities.getStudentActivities).mockResolvedValue({
+        ...data,
+        memorization: {
+          ...data.memorization!,
+          from: { surah, ayah: start },
+          to: { surah, ayah: start + 1 },
+        },
+      });
+      launch();
+      fireEvent.press(
+        await screen.findByRole('link', { name: 'اقرأ التفسير' }),
+      );
+      expect(open).toHaveBeenCalledWith(
+        `https://quranenc.com/ar/browse/arabic_mokhtasar/${surah}#ayah-${reader}`,
+      );
+      expect(activities.updateStudentActivity).not.toHaveBeenCalled();
+    },
+  );
+  it('lets the student retry when the tafsir link fails to open', async () => {
+    const open = jest
+      .spyOn(Linking, 'openURL')
+      .mockRejectedValueOnce(new Error('No app handler'))
+      .mockResolvedValueOnce(undefined);
+    launch();
+    const link = await screen.findByRole('link', { name: 'اقرأ التفسير' });
+    fireEvent.press(link);
+    expect(await screen.findByText(/تعذّر فتح التفسير/)).toBeTruthy();
+    fireEvent.press(link);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/تعذّر فتح التفسير/)).toBeNull();
+  });
+  it('records optional tafsir independently and shares its saved status', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    jest
+      .mocked(activities.updateStudentActivity)
+      .mockResolvedValueOnce({
+        ...data,
+        memorization: { ...data.memorization!, tafsir: { completed: true } },
+      })
+      .mockResolvedValueOnce(data);
+    launch();
+    const toggle = await screen.findByRole('checkbox', { name: 'التفسير' });
+    expect(screen.getByText('اختياري')).toBeTruthy();
+    expect(toggle).not.toBeChecked();
+    fireEvent.press(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(activities.updateStudentActivity).toHaveBeenLastCalledWith({
+      date: data.date,
+      activity: 'tafsir',
+      completed: true,
+    });
+    expect(screen.getByTestId('open-hifdh-session')).toBeEnabled();
+    fireEvent.press(screen.getByRole('button', { name: 'مشاركة على واتساب' }));
+    const draft = new URL(open.mock.calls[0][0]).searchParams.get('text');
+    expect(draft).toContain('✅ *التفسير (اختياري)*');
+    fireEvent.press(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(activities.updateStudentActivity).toHaveBeenLastCalledWith({
+      date: data.date,
+      activity: 'tafsir',
+      completed: false,
+    });
+  });
+  it('opens WhatsApp with all assigned tasks even when none are complete', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    launch();
+    const button = await screen.findByRole('button', {
+      name: 'مشاركة على واتساب',
+    });
+    expect(button).toBeEnabled();
+    fireEvent.press(button);
+    const url = new URL(open.mock.calls[0][0]);
+    expect(url.protocol).toBe('whatsapp:');
+    expect(url.host).toBe('send');
+    expect(url.searchParams.get('text')).toBe(
+      '📅 *ورد يوم الأحد 6 ديسمبر*\n*الطالب* محمد\n\n' +
+        '❌ *الحفظ*\nسورة البقرة، من الآية 1 إلى الآية 5\n\n' +
+        '❌ *التكرار*\n50 مرة في مجلس واحد\n\n' +
+        '❌ *التفسير (اختياري)*\n\n' +
+        '❌ *مراجعة المحفوظ الحديث*\nسورة الفاتحة، من الآية 1 إلى الآية 7\n\n' +
+        '❌ *مراجعة بقية المحفوظ*\nسورة البقرة، من الآية 1 إلى الآية 10',
+    );
+    expect(activities.updateStudentActivity).not.toHaveBeenCalled();
+  });
+  it('shares the saved times, independent completion statuses, and feminine label', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    jest.mocked(meApi.getMe).mockResolvedValue({
+      id: 'u1',
+      role: 'Student',
+      email: 's@example.com',
+      full_name: 'مريم بن علي',
+      gender: 'Female',
+      timezone: 'Africa/Tunis',
+    });
+    jest.mocked(activities.getStudentActivities).mockResolvedValue({
+      ...data,
+      memorization: {
+        ...data.memorization!,
+        hifdh: {
+          completed: true,
+          timing: {
+            started_at: '2026-12-06T16:10:00Z',
+            ended_at: '2026-12-06T16:24:00Z',
+            duration_seconds: 720,
+          },
+        },
+      },
+      recent: { ...data.recent, completed: true },
+      rotating: { ...data.rotating, ranges: [] },
+    });
+    launch();
+    await screen.findByText('تمّ الحفظ');
+    fireEvent.press(screen.getByRole('button', { name: 'مشاركة على واتساب' }));
+    const draft = new URL(open.mock.calls[0][0]).searchParams.get('text');
+    expect(draft).toContain('*الطالبة* مريم بن علي');
+    expect(draft).toContain('✅ *الحفظ*');
+    expect(draft).toContain('من 17:10 إلى 17:24 · 12 دقيقة');
+    expect(draft).toContain('❌ *التكرار*');
+    expect(draft).toContain('✅ *مراجعة المحفوظ الحديث*');
+    expect(draft).not.toContain('مراجعة بقية المحفوظ');
+    expect(draft).toContain('❌ *التفسير (اختياري)*');
+  });
+  it('shows a recoverable error when WhatsApp cannot open', async () => {
+    jest
+      .spyOn(Linking, 'openURL')
+      .mockRejectedValue(new Error('No app handler'));
+    launch();
+    const button = await screen.findByRole('button', {
+      name: 'مشاركة على واتساب',
+    });
+    fireEvent.press(button);
+    expect(await screen.findByText(/تعذّر فتح واتساب/)).toBeTruthy();
+    expect(button).toBeEnabled();
   });
   it('opens the cycle and shows read-only progress', async () => {
     launch();
@@ -203,15 +451,29 @@ describe('Student daily activities', () => {
     expect(screen.queryByText('أكثر من 45 حزبًا')).toBeNull();
   });
   it('edits only the memorization endpoint and rejects invalid boundaries', async () => {
+    const memo = {
+      ...data.memorization!,
+      page_estimates: [0.14, 0.24, 0.25, 0.38, 0.49, 0.55, 0.69, 0.81],
+    };
+    jest
+      .mocked(activities.getStudentActivities)
+      .mockResolvedValueOnce({ ...data, memorization: memo });
     launch();
+    expect(
+      await screen.findByText('من الآية 1 إلى الآية 5 · نحو 0.5 صفحة'),
+    ).toBeTruthy();
     fireEvent.press(await screen.findByText('تعديل'));
+    expect(screen.getByText('نحو 0.5 صفحة')).toBeTruthy();
     const input = screen.getByLabelText('آخر آية');
     fireEvent.changeText(input, '999');
     expect(screen.getByRole('button', { name: 'تأكيد' })).toBeDisabled();
+    expect(screen.queryByText('نحو 0.5 صفحة')).toBeNull();
     fireEvent.changeText(input, '8');
+    expect(screen.getByText('نحو 0.8 صفحة')).toBeTruthy();
+    expect(activities.updateStudentActivity).not.toHaveBeenCalled();
     jest.mocked(activities.updateStudentActivity).mockResolvedValue({
       ...data,
-      memorization: { ...data.memorization!, to: { surah: 2, ayah: 8 } },
+      memorization: { ...memo, to: { surah: 2, ayah: 8 } },
     });
     fireEvent.press(screen.getByRole('button', { name: 'تأكيد' }));
     await waitFor(() =>
@@ -224,5 +486,8 @@ describe('Student daily activities', () => {
     await waitFor(() =>
       expect(screen.queryByText('تعديل ورد الحفظ')).toBeNull(),
     );
+    expect(
+      screen.getByText('من الآية 1 إلى الآية 8 · نحو 0.8 صفحة'),
+    ).toBeTruthy();
   });
 });

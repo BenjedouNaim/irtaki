@@ -1,9 +1,16 @@
-import React from 'react';
-import { View, Text, ScrollView, Pressable } from 'react-native';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  useWindowDimensions,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   TopBar,
   Banner,
+  Button,
   EmptyState,
   Icon,
   SkeletonLoader,
@@ -13,14 +20,17 @@ import { arabicText } from '@/shared/theme/arabicText';
 import { rowStart } from '@/shared/theme/rtl';
 import { ARABIC_WEEKDAYS } from '@/features/dailyReports/utils/arabicDate';
 import { useTeacherGroup } from './monitoringQueries';
+import { ActivityWeekArrow } from '@/features/studentActivities/activity-week-picker';
 import {
   activityKinds,
   activityLabels,
   weekday,
   weekTitle,
-} from './monitoringCopy';
+} from '@/features/studentActivities/activity-history-copy';
 export function TeacherGroupScreen({ id }: { id: string }) {
-  const query = useTeacherGroup(id),
+  const [offset, setOffset] = useState(0);
+  const { width } = useWindowDimensions();
+  const query = useTeacherGroup(id, offset),
     router = useRouter(),
     data = query.data;
   return (
@@ -45,39 +55,73 @@ export function TeacherGroupScreen({ id }: { id: string }) {
           />
         ) : (
           <>
-            <View
-              className={`${rowStart} items-center gap-3 rounded-lg border border-line dark:border-line-dark bg-surface dark:bg-surface-dark p-3`}
-            >
-              <View className="w-10 h-10 rounded-full bg-primary-subtle dark:bg-primary-subtle-dark items-center justify-center">
-                <Icon name="calendar" tone="brand" />
+            <View className="gap-1 rounded-lg border border-line dark:border-line-dark bg-surface dark:bg-surface-dark p-3">
+              <View className={`${rowStart} items-start gap-2`}>
+                <View className={`${rowStart} flex-1 items-center gap-1`}>
+                  {width >= 375 && (
+                    <View className="w-9 h-9 shrink-0 rounded-full bg-primary-subtle dark:bg-primary-subtle-dark items-center justify-center">
+                      <Icon name="calendar" tone="brand" />
+                    </View>
+                  )}
+                  <View className="flex-1 items-center">
+                    <Text
+                      className={`${typography.headingMd} text-center text-brand dark:text-brand-dark`}
+                    >
+                      {offset === 0 ? 'الأسبوع الحالي' : 'أسبوع سابق'}
+                    </Text>
+                    <View
+                      className={`${rowStart} items-center justify-center w-full`}
+                    >
+                      <ActivityWeekArrow
+                        compact
+                        direction="previous"
+                        disabled={!data.has_previous}
+                        onPress={() => setOffset(offset + 1)}
+                      />
+                      <Text
+                        className={`${typography.bodySm} shrink text-center text-fg-secondary dark:text-fg-secondary-dark`}
+                      >
+                        {weekTitle(data.week_start, data.week_end)}
+                      </Text>
+                      <ActivityWeekArrow
+                        compact
+                        direction="next"
+                        disabled={offset === 0}
+                        onPress={() => setOffset(offset - 1)}
+                      />
+                    </View>
+                  </View>
+                </View>
+                <Button
+                  label="تسجيل الحضور"
+                  variant="outline"
+                  size="small"
+                  className="px-2.5"
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(app)/teacher/groups/[id]/attendance',
+                      params: { id, offset: String(offset) },
+                    })
+                  }
+                />
               </View>
-              <View className="flex-1 gap-1">
-                <Text
-                  className={`${typography.headingMd} text-brand dark:text-brand-dark`}
-                  style={arabicText}
-                >
-                  الأسبوع الحالي
-                </Text>
-                <Text
-                  className={`${typography.bodySm} text-fg-secondary dark:text-fg-secondary-dark`}
-                  style={arabicText}
-                >
-                  {weekTitle(data.week_start, data.week_end)}
-                </Text>
+              <View
+                className={`${rowStart} items-center justify-between gap-2`}
+              >
                 <Text
                   className={`${typography.bodySm} text-fg-secondary dark:text-fg-secondary-dark`}
                   style={arabicText}
                 >
                   يوم التسميع: {ARABIC_WEEKDAYS[data.group.recitation_day]}
                 </Text>
-              </View>
-              <View className="border-s border-line dark:border-line-dark ps-3">
-                <Text
-                  className={`${typography.bodySm} text-fg-secondary dark:text-fg-secondary-dark`}
-                  style={arabicText}
-                >
-                  اليوم: {weekday(data.today)}
-                </Text>
+                {offset === 0 && (
+                  <Text
+                    className={`${typography.bodySm} border-s border-line dark:border-line-dark ps-3 text-fg-secondary dark:text-fg-secondary-dark`}
+                    style={arabicText}
+                  >
+                    اليوم: {weekday(data.today)}
+                  </Text>
+                )}
               </View>
             </View>
             {data.students.length === 0 ? (
@@ -113,7 +157,9 @@ export function TeacherGroupScreen({ id }: { id: string }) {
                     onPress={() =>
                       router.push({
                         pathname: '/(app)/teacher/memberships/[id]/performance',
-                        params: { id: s.membership_id },
+                        params: offset
+                          ? { id: s.membership_id, offset: String(offset) }
+                          : { id: s.membership_id },
                       })
                     }
                     accessibilityRole="button"

@@ -18,6 +18,7 @@ export interface TabBarItem {
 export const TAB_BAR_ITEMS: Record<TabBarRole, TabBarItem[]> = {
   student: [
     { key: 'home', label: 'الرئيسية', icon: 'home' },
+    { key: 'history', label: 'السجلّ', icon: 'history' },
     { key: 'progress', label: 'التقدّم', icon: 'chart' },
     { key: 'payment', label: 'الدفع', icon: 'wallet' },
   ],
@@ -49,7 +50,7 @@ const DEFAULT_BOTTOM_INSET = 22;
 const BOTTOM_PADDING = 10;
 
 /**
- * Figma TabBar (10:151). Student: Home · Progress · Payment. Assistant:
+ * Figma TabBar (10:151). Student: Home · History · Progress · Payment. Assistant:
  * Home · Join Requests · Payments. 1px top line, 10px top pad, active tint
  * text/brand. Teacher/Admin/User use no tabs.
  */

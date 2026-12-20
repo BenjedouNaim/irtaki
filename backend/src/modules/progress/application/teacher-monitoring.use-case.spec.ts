@@ -1,4 +1,5 @@
 import { TeacherMonitoringUseCase } from './teacher-monitoring.use-case';
+import { summarizeActivityWeek } from './student-activities.use-case';
 import type {
   TeacherMonitoringRepository,
   MonitoringStudent,
@@ -25,6 +26,7 @@ const student: MonitoringStudent = {
   full_name: 'طالب',
   group_id: 'g',
   group_name: 'حلقة',
+  attendance_by_week: { '2026-11-30': false },
   started_at: '2026-12-03',
   timezone: 'Pacific/Auckland',
   recitation_day: 7,
@@ -37,6 +39,9 @@ const student: MonitoringStudent = {
       memo_start: 401,
       memo_end: 401,
       memo_done: true,
+      memo_timing: null,
+      repetition_timing: null,
+      tafsir_done: false,
       recent_done: true,
       rotating_done: false,
     },
@@ -79,12 +84,22 @@ describe('Teacher monitoring', () => {
     expect(result.days.slice(0, 3).every((d) => d.activity === null)).toBe(
       true,
     );
-    expect(result.days[3].activity?.memorization?.completed).toBe(true);
+    expect(result.days[3].activity?.memorization).toMatchObject({
+      completed: true,
+      hifdh: { completed: true, timing: null },
+      repetition: null,
+    });
     expect(result.days[3].activity?.memorization?.from).toEqual(
       result.days[3].activity?.memorization?.to,
     );
     expect(result.days[6].activity?.memorization).toBeNull();
     expect(result.days[6].activity?.recent.ranges.length).toBeGreaterThan(0);
+    expect(result.attendance).toBe(false);
+    expect(result.summary.counts.memorization).toEqual({
+      completed: 1,
+      expected: 3,
+    });
+    expect(result.summary.memorized_pages).toBeGreaterThan(0);
     await expect(
       useCase.student('t', 'm', 2, new Date('2026-12-07T10:00:00Z')),
     ).rejects.toHaveProperty('status', 422);
@@ -93,6 +108,7 @@ describe('Teacher monitoring', () => {
     const result = await useCase.group(
       't',
       'g',
+      0,
       new Date('2026-12-06T22:00:00Z'),
     );
     expect(result.today).toBe('2026-12-06');
@@ -112,5 +128,29 @@ describe('Teacher monitoring', () => {
     );
     expect(current.days[0].activity).not.toBeNull();
     expect(current.days.slice(1).every((d) => d.activity === null)).toBe(true);
+  });
+  it('adds pages again when a recent revision portion is completed on another day', async () => {
+    const week = await useCase.student(
+      't',
+      'm',
+      1,
+      new Date('2026-12-07T10:00:00Z'),
+    );
+    const original = week.days[3];
+    if (!original.activity)
+      throw new Error('Expected the completed revision day');
+    const repeated = {
+      date: '2026-12-04',
+      activity: { ...original.activity, date: '2026-12-04' },
+    };
+    const summary = summarizeActivityWeek(
+      student,
+      [original, repeated],
+      surahs,
+    );
+    expect(summary.reviewed_pages.recent).toBeCloseTo(
+      2 * week.summary.reviewed_pages.recent,
+    );
+    expect(summary.reviewed_pages.rotating).toBe(0);
   });
 });

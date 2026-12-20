@@ -1,82 +1,86 @@
 import {
+  ConflictException,
   Inject,
   Injectable,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
   TeacherMonitoringRepository,
-  type MonitoringStudent,
+  type AttendanceMark,
+  type AttendanceStudent,
+  type MonitoringGroup,
 } from '../infrastructure/teacher-monitoring.repository';
 import {
   SURAH_REPOSITORY,
   type ISurahRepository,
-  type SurahRecord,
 } from '../domain/surah.repository.interface';
 import {
   HIZB_BOUNDARY_REPOSITORY,
   type IHizbBoundaryRepository,
-  type HizbBoundaryRecord,
 } from '../domain/hizb-boundary.repository.interface';
 import {
-  addDays,
+  daysBetween,
   isoDayOfWeek,
   localDateInTimezone,
 } from '../../reports/domain/local-date';
 import { reportingWeekContaining } from '../../reports/domain/reporting-week';
 import {
-  describeDay,
-  planForDates,
+  CENTER_TIMEZONE,
+  countWeek,
+  describeActivityDays,
   progress,
+  selectActivityWeek,
+  summarizeActivityWeek,
 } from './student-activities.use-case';
-import { dayNumber } from '../domain/student-activity-plan';
-const CENTER_TIMEZONE = 'Africa/Tunis';
-const kinds = ['memorization', 'recent', 'rotating'] as const;
-export function countWeek(days: ReturnType<typeof describeDay>[]) {
-  const counts = {
-    memorization: { completed: 0, expected: 0 },
-    recent: { completed: 0, expected: 0 },
-    rotating: { completed: 0, expected: 0 },
-  };
-  for (const day of days) {
-    for (const kind of kinds) {
-      const assigned =
-        kind === 'memorization'
-          ? day.memorization !== null
-          : day[kind].ranges.length > 0;
-      if (!assigned) continue;
-      counts[kind].expected++;
-      if (day[kind]?.completed) counts[kind].completed++;
-    }
-  }
-  return counts;
-}
-function studentDays(
-  student: MonitoringStudent,
-  weekStart: string,
+
+function groupWeek(
+  group: MonitoringGroup,
+  students: AttendanceStudent[],
   today: string,
-  surahs: SurahRecord[],
-  hizbs: HizbBoundaryRecord[],
+  selection: number | string,
 ) {
-  const dates = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-  const direction = student.memorization_direction;
-  if (!direction) return dates.map((date) => ({ date, activity: null }));
-  const eligibleDates = dates.filter(
-    (date) => date >= student.started_at && date <= today,
+  const firstDay = students.reduce(
+    (first, student) =>
+      student.started_at < first ? student.started_at : first,
+    today,
   );
-  const plans = planForDates(
-    { ...student, memorization_direction: direction },
-    eligibleDates,
-    surahs,
-    hizbs,
+  const offset =
+    typeof selection === 'number'
+      ? selection
+      : daysBetween(
+          selection,
+          reportingWeekContaining(today, group.recitation_day).weekStart,
+        ) / 7;
+  return selectActivityWeek(
+    { recitation_day: group.recitation_day, started_at: firstDay },
+    today,
+    offset,
   );
-  const activities = new Map(
-    eligibleDates.map((date, i) => [date, describeDay(date, plans[i], surahs)]),
-  );
-  return dates.map((date) => ({
-    date,
-    activity: activities.get(date) ?? null,
-  }));
 }
+
+function attendanceView(
+  group: MonitoringGroup,
+  week: ReturnType<typeof groupWeek>,
+  students: AttendanceStudent[],
+  marks: AttendanceMark[],
+) {
+  const presentById = new Map(
+    marks.map((mark) => [mark.membership_id, mark.present]),
+  );
+  return {
+    group,
+    ...week,
+    saved: marks.length > 0,
+    students: students
+      .sort((a, b) => a.full_name.localeCompare(b.full_name, 'ar'))
+      .map(({ membership_id, full_name }) => ({
+        membership_id,
+        full_name,
+        present: presentById.get(membership_id) ?? null,
+      })),
+  };
+}
+
 @Injectable()
 export class TeacherMonitoringUseCase {
   constructor(
@@ -97,10 +101,15 @@ export class TeacherMonitoringUseCase {
       ),
     };
   }
-  async group(teacherId: string, groupId: string, now = new Date()) {
+  async group(
+    teacherId: string,
+    groupId: string,
+    offset = 0,
+    now = new Date(),
+  ) {
     const { group, students } = await this.repository.group(teacherId, groupId);
     const today = localDateInTimezone(now, CENTER_TIMEZONE);
-    const week = reportingWeekContaining(today, group.recitation_day);
+    const week = groupWeek(group, students, today, offset);
     const [surahs, hizbs] = await Promise.all([
       this.surahs.findAll(),
       this.hizbs.findAll(),
@@ -108,20 +117,82 @@ export class TeacherMonitoringUseCase {
     return {
       group,
       today,
-      week_start: week.weekStart,
-      week_end: week.weekEnd,
+      ...week,
       students: students
+        .filter((student) => student.started_at <= week.week_end)
         .sort((a, b) => a.full_name.localeCompare(b.full_name, 'ar'))
         .map((s) => ({
           membership_id: s.membership_id,
           full_name: s.full_name,
           counts: countWeek(
-            studentDays(s, week.weekStart, today, surahs, hizbs).flatMap((d) =>
-              d.activity ? [d.activity] : [],
-            ),
+            describeActivityDays(s, week.week_start, today, surahs, hizbs),
           ),
         })),
     };
+  }
+  async attendance(
+    teacherId: string,
+    groupId: string,
+    offset: number,
+    now = new Date(),
+  ) {
+    const today = localDateInTimezone(now, CENTER_TIMEZONE);
+    return this.repository.withAttendanceRoster(
+      teacherId,
+      groupId,
+      false,
+      async (group, roster, manager) => {
+        const week = groupWeek(group, roster, today, offset);
+        const students = roster.filter(
+          (student) => student.started_at <= week.week_end,
+        );
+        const marks = await this.repository.getAttendance(
+          manager,
+          students.map((student) => student.membership_id),
+          week.week_start,
+        );
+        return attendanceView(group, week, students, marks);
+      },
+    );
+  }
+  async saveAttendance(
+    teacherId: string,
+    groupId: string,
+    weekStart: string,
+    marks: AttendanceMark[],
+  ) {
+    return this.repository.withAttendanceRoster(
+      teacherId,
+      groupId,
+      true,
+      async (group, roster, manager) => {
+        const today = localDateInTimezone(new Date(), CENTER_TIMEZONE);
+        const week = groupWeek(group, roster, today, weekStart);
+        // Persist against the dated week from the draft even if its relative offset changed.
+        if (weekStart !== week.week_start)
+          throw new UnprocessableEntityException({
+            error: 'VALIDATION_ERROR',
+            message: 'الأسبوع المحدد غير صالح',
+          });
+        const students = roster.filter(
+          (student) => student.started_at <= week.week_end,
+        );
+        const submitted = new Set(marks.map((mark) => mark.membership_id));
+        if (
+          !students.length ||
+          marks.length !== students.length ||
+          submitted.size !== students.length ||
+          students.some((student) => !submitted.has(student.membership_id))
+        ) {
+          throw new ConflictException({
+            error: 'ATTENDANCE_ROSTER_CHANGED',
+            message: 'تغيّرت قائمة الطلاب. راجع القائمة ثم أعد الحفظ.',
+          });
+        }
+        await this.repository.saveAttendance(manager, week.week_start, marks);
+        return attendanceView(group, week, students, marks);
+      },
+    );
   }
   async student(
     teacherId: string,
@@ -130,37 +201,31 @@ export class TeacherMonitoringUseCase {
     now = new Date(),
   ) {
     const student = await this.repository.student(teacherId, membershipId);
-    const today = localDateInTimezone(now, CENTER_TIMEZONE);
-    const current = reportingWeekContaining(today, student.recitation_day);
-    const first = reportingWeekContaining(
-      student.started_at,
-      student.recitation_day,
-    );
-    const maxOffset = Math.max(
-      0,
-      (dayNumber(current.weekStart) - dayNumber(first.weekStart)) / 7,
-    );
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset > maxOffset)
-      throw new UnprocessableEntityException({
-        error: 'VALIDATION_ERROR',
-        message: 'الأسبوع المحدد غير صالح',
-      });
-    const weekStart = addDays(current.weekStart, -7 * offset);
+    const centerToday = localDateInTimezone(now, CENTER_TIMEZONE);
+    const activityToday = localDateInTimezone(now, student.timezone);
+    const week = selectActivityWeek(student, centerToday, offset);
     const [surahs, hizbs] = await Promise.all([
       this.surahs.findAll(),
       this.hizbs.findAll(),
     ]);
+    const days = describeActivityDays(
+      student,
+      week.week_start,
+      activityToday,
+      surahs,
+      hizbs,
+    );
     return {
       membership_id: student.membership_id,
       full_name: student.full_name,
       group_name: student.group_name,
-      today,
-      week_start: weekStart,
-      week_end: addDays(weekStart, 6),
-      week_offset: offset,
-      has_previous: offset < maxOffset,
-      days: studentDays(student, weekStart, today, surahs, hizbs),
-      progress: progress(student, hizbs, today),
+      timezone: student.timezone,
+      today: centerToday,
+      ...week,
+      days,
+      summary: summarizeActivityWeek(student, days, surahs),
+      attendance: student.attendance_by_week[week.week_start] ?? null,
+      progress: progress(student, hizbs, centerToday),
     };
   }
 }
