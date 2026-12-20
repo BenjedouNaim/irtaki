@@ -2,7 +2,7 @@ import { fixtureToken, signInFixture } from '../shared/firebase-fixtures';
 /**
  * F-TEST-03 — mass assignment (TS §16, TS §36, issue #124).
  *
- * "For every POST/PATCH endpoint, submit a payload with an extra,
+ * "For every POST/PATCH/PUT endpoint, submit a payload with an extra,
  * unexpected field and assert it's silently stripped, never applied."
  *
  * Driven from {@link MUTATION_ENDPOINTS}, a table that enumerates EVERY
@@ -41,6 +41,8 @@ import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
+import { localDateInTimezone } from '../../src/modules/reports/domain/local-date';
+import { reportingWeekContaining } from '../../src/modules/reports/domain/reporting-week';
 import { ErrorEnvelope } from '../../src/shared/filters/http-exception.filter';
 import { MUTATION_ROUTES } from './mutation-endpoints';
 import { stopScheduledJobs } from '../shared/scheduled-jobs';
@@ -72,7 +74,7 @@ type CaseOutcome = 'rejected-by-allow-list' | 'ignored-no-body-dto';
 interface MutationEndpointCase {
   /** APIS id + route, used as the test name. */
   id: string;
-  method: 'post' | 'patch';
+  method: 'post' | 'patch' | 'put';
   /** The route as declared on the controller, for the coverage cross-check. */
   route: string;
   outcome: CaseOutcome;
@@ -180,6 +182,14 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
     );
     await dataSource.query(
       `DELETE FROM weekly_reports WHERE membership_id IN ${membershipsOfTest}`,
+      [email, group],
+    );
+    await dataSource.query(
+      `DELETE FROM student_weekly_attendance WHERE membership_id IN ${membershipsOfTest}`,
+      [email, group],
+    );
+    await dataSource.query(
+      `DELETE FROM onboarding_registrations WHERE membership_id IN ${membershipsOfTest}`,
       [email, group],
     );
     await dataSource.query(
@@ -473,6 +483,49 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
           await countRows(
             'SELECT count(*) FROM student_daily_activities a JOIN memberships m ON m.id=a.membership_id WHERE m.user_id=$1',
             [prepared.context.callerId],
+          ),
+        ).toBe(0),
+    },
+    {
+      id: 'PUT /groups/{id}/attendance',
+      method: 'put',
+      route: 'PUT /groups/:id/attendance',
+      outcome: 'rejected-by-allow-list',
+      injected: { group_id: 'REDIRECT' },
+      prepare: async () => {
+        const group = await createGroup(
+          teacher.userId,
+          assistant.userId,
+          admin.userId,
+        );
+        const learner = await registerActor(UserRole.Student);
+        const membershipId = await createMembership(learner.userId, group);
+        await dataSource.query(
+          `INSERT INTO onboarding_registrations (
+             user_id,existing_student,first_name,last_name,gender,birth_date,
+             phone_number,occupation,country_code,city,old_coverage,program_coverage,
+             memorization_direction,membership_id
+           ) VALUES ($1,true,'أحمد','بن علي','Male','2000-01-01',
+                     '+21620123461','طالب','TN','تونس','{}','{}','forward',$2)`,
+          [learner.userId, membershipId],
+        );
+        const today = localDateInTimezone(new Date(), TIMEZONE);
+        const { weekStart } = reportingWeekContaining(today, 4);
+        return {
+          path: `/api/v1/groups/${group}/attendance`,
+          body: {
+            week_start: weekStart,
+            students: [{ membership_id: membershipId, present: true }],
+          },
+          token: teacher.accessToken,
+          context: { membershipId },
+        };
+      },
+      assertNotApplied: async (prepared) =>
+        expect(
+          await countRows(
+            'SELECT count(*) FROM student_weekly_attendance WHERE membership_id=$1',
+            [prepared.context.membershipId],
           ),
         ).toBe(0),
     },
@@ -939,7 +992,7 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
   it('covers every mutation endpoint the controllers declare', () => {
     // `MUTATION_ROUTES` is itself checked against the controller sources by
     // mutation-endpoint-coverage.integration.spec.ts, so this equality is
-    // what makes "every POST/PATCH endpoint" verifiable rather than counted
+    // what makes "every POST/PATCH/PUT endpoint" verifiable rather than counted
     // by hand.
     expect(MUTATION_ENDPOINTS.map((endpoint) => endpoint.route).sort()).toEqual(
       [...MUTATION_ROUTES].sort(),

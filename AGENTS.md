@@ -182,6 +182,84 @@ reports. Legacy teacher report routes redirect to student monitoring; shared leg
 staff/recovery and enrollment API implementations remain for the separate
 administration reconciliation. No production data change is authorized by this work.
 
+## Approved memorization session tracking (2026-12-20)
+
+Ayoub approved separate same-day **الحفظ** and **التكرار 50 مرة في مجلس واحد**
+for one editable ayah range. Repetition unlocks after memorization. Finishing
+both credits coverage and the teacher’s single weekly memorization count.
+The new coverage joins revision tomorrow. An unfinished edited range returns
+on the next memorization day with both tasks open again. Editing the last
+ayah today preserves the current repetition count.
+
+Both tasks support a timer and manual start/end entry. Timed duration excludes
+manual pauses. The timer continues through screen lock and app switching.
+Pausing preserves count and time. The 50th tap completes
+repetition automatically and returns to student home. Manual completion is
+available throughout the session. Completed times are immutable. The teacher
+can see both tasks’ start, end, and duration in the read-only day detail.
+Existing memorization remains credited and earlier repetition and timing are
+shown as unrecorded. The existing activity API is extended with completion
+timing and repetition. Android can receive this change through the existing OTA
+runtime. Specification reconciliation is separate.
+
+## Approved daily WhatsApp sharing (2026-12-20)
+
+The student can open WhatsApp from **ورد اليوم** with a prepared Arabic
+message even when no activity is complete. The student selects the existing
+حلقة and sends the message in WhatsApp. The draft includes the date, the
+student’s name with the appropriate gender label, and each assigned activity
+with ✅ or ❌, its ayah ranges where applicable, and any recorded memorization
+and repetition times and duration. On recitation day, **اليوم يوم التسميع**
+replaces the memorization, repetition, and tafsir sections. Revision timing is
+omitted. The app assembles the text from the existing activity and
+profile responses. Android can receive this feature through the existing OTA
+runtime.
+
+## Approved student history and weekly attendance
+
+The student’s **السجلّ** is a read-only tab beside **الرئيسية**, using the
+teacher’s activity week and day views. Students can browse back to the week
+their membership started. **حضور التسميع** displays their own recorded
+**حاضر** or **غائب**, or **لم يُسجّل الحضور** while there is no saved entry.
+The week follows the group’s recitation schedule in Africa/Tunis. Activity
+records continue to use the student’s local dates. The Student-only
+`GET /me/activities/history?week_offset=N` reads the current membership and
+its attendance, independently of legacy student-confirmed weekly reports.
+Both student and teacher week views show completion counts for memorization
+and repetition together, recent revision, and rotating revision, using days
+with a due assignment. Each column shows estimated Tunisian mushaf pages for
+completed portions. A revision portion done on multiple days contributes on
+each completed day. Optional tafsir stays in day detail.
+The daily memorization card shows the selected ayah range's page estimate. The
+range editor uses the same estimates and updates as the ending ayah changes.
+
+Teachers open roll call from the week card in their assigned active حلقة.
+The group and roll-call views both navigate weeks within the onboarded roster’s
+membership history. Roll call lists those students alphabetically and excludes
+anyone whose membership started after the selected week. Saving the full roster
+records checked students as present and unchecked students as absent in one
+transaction. Teachers can record or correct previous weeks. Each entry represents
+the group’s week even if the session or an individual student’s recitation moves
+to a different day. No per-student recitation date is recorded. Teacher-only
+`GET /groups/{id}/attendance?week_offset=N` reads a week, and
+`PUT /groups/{id}/attendance` saves the roster against its explicit `week_start`.
+
+## Approved optional daily tafsir
+
+The memorization card includes an optional **التفسير** task. Students can
+mark or unmark it for today through the existing activity API. Opening the
+reader is independent of marking it complete. Its status appears in the
+WhatsApp draft and in the student and teacher’s read-only day details. It
+does not count toward memorization credit or weekly totals.
+**اقرأ التفسير** opens QuranEnc’s edition of
+**المختصر في تفسير القرآن الكريم** at the first ayah of today’s **الحفظ**.
+On days without a memorization assignment, the card and link are absent.
+Irtaki maps the ayah from Madani-last to the reader’s Kufan numbering using
+the first shared word. If that word falls inside the reader’s ayah, open the
+ayah containing it. Students can continue reading on the external site.
+The link uses the current memorization assignment and the existing Android
+OTA runtime.
+
 ## 1. What Irtaki Is
 
 A mobile app for managing **one** Quran memorization center in Tunisia — enrollment, group management, daily/weekly reporting, performance tracking, offline payment tracking. Single-tenant by design (no multi-center support — see §13). Data must legally stay in Tunisia; this is why hosting is self-hosted Tunisian VPS, not a foreign cloud (see §8).

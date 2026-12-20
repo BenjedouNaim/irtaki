@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Icon, type IconName } from '@/shared/components/Icon';
@@ -9,7 +9,11 @@ import { listSurahs } from '@/shared/api/quran.client';
 import { typography } from '@/shared/theme/typography';
 import { rowStart } from '@/shared/theme/rtl';
 import { arabicText } from '@/shared/theme/arabicText';
+import { useMe } from '@/features/dashboard/hooks/useMe';
 import { useStudentActivities } from './useStudentActivities';
+import { MemorizationTaskRows } from './memorization-task-rows';
+import { tafsirReaderUrl } from './tafsir-reader';
+import { dailyWhatsAppMessage } from './whatsapp-summary';
 import {
   EditMemorization,
   RevisionDetails,
@@ -19,26 +23,30 @@ import {
   surahName,
 } from './ActivitySheets';
 import type {
-  ActivityKind,
   MemorizationPortion,
   RevisionPortion,
 } from '@/shared/api/activities.client';
+import { memorizationRangePageLabel } from './activity-pages';
 export const ACTIVITY_CARD =
   'w-full rounded-lg border border-line dark:border-line-dark bg-surface dark:bg-surface-dark px-3 py-3 gap-2';
 export function TaskTitle({
   title,
+  detail,
   icon,
   done,
   onToggle,
   disabled,
   completion,
+  action,
 }: {
   title: string;
+  detail?: string;
   icon: IconName;
   done: boolean;
   onToggle?: () => void;
   disabled?: boolean;
-  completion: string;
+  completion?: string;
+  action?: React.ReactNode;
 }) {
   const Status = onToggle ? Pressable : View;
   return (
@@ -46,31 +54,43 @@ export function TaskTitle({
       <View className="w-9 h-9 bg-primary-subtle dark:bg-primary-subtle-dark items-center justify-center rounded-full">
         <Icon name={icon} size={23} tone="brand" />
       </View>
-      <Text
-        className={`${typography.headingSm} flex-1 text-fg dark:text-fg-dark`}
-        style={arabicText}
-      >
-        {title}
-      </Text>
+      <View className="flex-1">
+        <Text
+          className={`${typography.headingSm} text-fg dark:text-fg-dark`}
+          style={arabicText}
+        >
+          {title}
+        </Text>
+        {detail && (
+          <Text
+            className={`${typography.bodySm} text-fg-secondary dark:text-fg-secondary-dark`}
+            style={arabicText}
+          >
+            {detail}
+          </Text>
+        )}
+      </View>
+      {action}
       <Status
         accessible={onToggle ? undefined : true}
         accessibilityRole={onToggle ? 'checkbox' : undefined}
         accessibilityLabel={
           onToggle ? title : done ? completion : `${title}، غير مكتمل`
         }
+        accessibilityHint={onToggle ? detail : undefined}
         accessibilityState={onToggle ? { checked: done, disabled } : undefined}
         disabled={disabled}
         onPress={onToggle}
         className={`${rowStart} items-center gap-1 min-h-12 px-1`}
       >
-        {done && (
+        {done && completion ? (
           <Text
             className={`${typography.bodySm} text-brand dark:text-brand-dark`}
             style={arabicText}
           >
             {completion}
           </Text>
-        )}
+        ) : null}
         <View
           className={`w-6 h-6 items-center justify-center border-2 ${done ? 'bg-primary border-line-brand rounded-full' : 'border-line-strong dark:border-line-dark rounded-md'}`}
         >
@@ -83,12 +103,15 @@ export function TaskTitle({
 export function StudentActivitiesHome() {
   const { query, mutation } = useStudentActivities(),
     router = useRouter();
+  const me = useMe();
   const surahs = useQuery({
     queryKey: ['quran', 'surahs'],
     queryFn: listSurahs,
     staleTime: Infinity,
   });
   const [sheet, setSheet] = useState<'recent' | 'rotating' | null>(null);
+  const [shareError, setShareError] = useState(false);
+  const [tafsirError, setTafsirError] = useState(false);
   const [memoEdit, setMemoEdit] = useState<{
     date: string;
     memo: MemorizationPortion;
@@ -108,8 +131,34 @@ export function StudentActivitiesHome() {
         }}
       />
     );
-  const toggle = (activity: ActivityKind, completed: boolean) =>
-    mutation.mutate({ date: data.date, activity, completed: !completed });
+  const toggle = (
+    activity: 'recent' | 'rotating' | 'tafsir',
+    completed: boolean,
+  ) => mutation.mutate({ date: data.date, activity, completed: !completed });
+  const memorization = data.memorization;
+  const pageEstimate =
+    memorization &&
+    memorizationRangePageLabel(memorization, memorization.to.ayah);
+  const tafsir = memorization?.tafsir;
+  const openTafsir = async (start: MemorizationPortion['from']) => {
+    setTafsirError(false);
+    try {
+      await Linking.openURL(tafsirReaderUrl(start));
+    } catch {
+      setTafsirError(true);
+    }
+  };
+  const shareToday = async () => {
+    setShareError(false);
+    const text = encodeURIComponent(dailyWhatsAppMessage(data, names, me.data));
+    const destination =
+      Platform.OS === 'web' ? 'https://wa.me/' : 'whatsapp://send';
+    try {
+      await Linking.openURL(`${destination}?text=${text}`);
+    } catch {
+      setShareError(true);
+    }
+  };
   const revision = (
     kind: 'recent' | 'rotating',
     title: string,
@@ -166,54 +215,67 @@ export function StudentActivitiesHome() {
   );
   return (
     <View className="gap-4">
-      <View className={`${rowStart} items-center gap-3`}>
-        <View className="w-11 h-11 rounded-full bg-primary-subtle dark:bg-primary-subtle-dark items-center justify-center">
-          <Icon name="book" tone="brand" />
+      <View
+        className={`${rowStart} flex-wrap items-center justify-between gap-x-3 gap-y-2`}
+      >
+        <View className={`${rowStart} items-center gap-3`}>
+          <View className="w-11 h-11 rounded-full bg-primary-subtle dark:bg-primary-subtle-dark items-center justify-center">
+            <Icon name="book" tone="brand" />
+          </View>
+          <Text
+            accessibilityRole="header"
+            className={`${typography.headingLg} text-brand dark:text-brand-dark`}
+          >
+            ورد اليوم
+          </Text>
         </View>
-        <Text
-          className={`${typography.headingLg} text-brand dark:text-brand-dark`}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="مشاركة على واتساب"
+          onPress={shareToday}
+          className={`${rowStart} min-h-11 items-center justify-center gap-2 rounded-md border-[1.5px] border-line-brand dark:border-line-brand-dark px-4 py-1 active:bg-primary-subtle dark:active:bg-primary-subtle-dark`}
         >
-          ورد اليوم
-        </Text>
+          <Icon name="whatsapp" size={21} tone="brand" />
+          <Text
+            className={`${typography.labelLg} text-brand dark:text-brand-dark`}
+            style={arabicText}
+          >
+            مشاركة على واتساب
+          </Text>
+        </Pressable>
       </View>
+      {shareError && (
+        <Banner
+          tone="error"
+          message="تعذّر فتح واتساب. تأكّد من تثبيته وحاول مجددًا."
+        />
+      )}
       {mutation.isError && (
         <Banner
           tone="error"
           message="تعذر تسجيل النشاط، يرجى المحاولة مرة أخرى"
         />
       )}
-      {data.memorization && (
+      {memorization && (
         <View className={ACTIVITY_CARD}>
-          <TaskTitle
-            title="الحفظ"
-            icon="book"
-            done={data.memorization.completed}
-            disabled={mutation.isPending}
-            onToggle={() =>
-              toggle('memorization', data.memorization!.completed)
-            }
-            completion="تمّ الحفظ"
-          />
-          <View className="h-px bg-line dark:bg-line-dark" />
           <Text
             className={`${typography.headingLg} text-brand dark:text-brand-dark`}
             style={arabicText}
           >
-            سورة {surahName(names, data.memorization.from.surah)}
+            سورة {surahName(names, memorization.from.surah)}
           </Text>
           <View className={`${rowStart} items-center justify-between gap-2`}>
             <Text
               className={`${typography.bodyMd} flex-1 text-fg-secondary dark:text-fg-secondary-dark`}
               style={arabicText}
             >
-              من الآية {data.memorization.from.ayah} إلى الآية{' '}
-              {data.memorization.to.ayah}
+              من الآية {memorization.from.ayah} إلى الآية {memorization.to.ayah}
+              {pageEstimate ? ` · ${pageEstimate}` : null}
             </Text>
             <Pressable
               accessibilityRole="button"
               onPress={() =>
-                data.memorization &&
-                setMemoEdit({ date: data.date, memo: data.memorization })
+                setMemoEdit({ date: data.date, memo: memorization })
               }
               className={`${rowStart} items-center gap-1 min-h-12`}
             >
@@ -225,6 +287,35 @@ export function StudentActivitiesHome() {
               </Text>
             </Pressable>
           </View>
+          <MemorizationTaskRows memo={memorization} date={data.date} />
+          <View className="h-px bg-line dark:bg-line-dark" />
+          <TaskTitle
+            title="التفسير"
+            detail="اختياري"
+            icon="file-text"
+            done={tafsir?.completed ?? false}
+            disabled={!tafsir || mutation.isPending}
+            onToggle={() => toggle('tafsir', tafsir?.completed ?? false)}
+            action={
+              <Pressable
+                accessibilityRole="link"
+                accessibilityHint="يفتح المختصر في التفسير في المتصفح"
+                onPress={() => void openTafsir(memorization.from)}
+                className={`${rowStart} min-h-11 items-center justify-center gap-1.5 rounded-sm border border-line-brand dark:border-line-brand-dark px-2.5 py-1 active:bg-primary-subtle dark:active:bg-primary-subtle-dark`}
+              >
+                <Text
+                  className={`${typography.labelMd} text-brand dark:text-brand-dark`}
+                  style={arabicText}
+                >
+                  اقرأ التفسير
+                </Text>
+                <Icon name="external-link" size={16} tone="brand" />
+              </Pressable>
+            }
+          />
+          {tafsirError && (
+            <Banner tone="error" message="تعذّر فتح التفسير. حاول مجددًا." />
+          )}
         </View>
       )}
       {revision('recent', 'مراجعة المحفوظ الحديث', data.recent)}

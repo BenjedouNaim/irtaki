@@ -11,8 +11,8 @@ function imageProps() {
 }
 
 describe('Icon (Figma 🔷 Icons, rendered with expo-image)', () => {
-  it('registers all 44 Figma icons with a static asset each', () => {
-    expect(ICON_NAMES).toHaveLength(48);
+  it('registers icons with a static asset each', () => {
+    expect(ICON_NAMES).toHaveLength(50);
     for (const name of ICON_NAMES) {
       expect(ICONS[name]).toBeTruthy();
     }
