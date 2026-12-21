@@ -113,7 +113,7 @@ export function ActivityDayView({
                 <TaskTitle
                   title={
                     kind === 'recent'
-                      ? 'مراجعة المحفوظ الحديث'
+                      ? 'مراجعة المحفوظ الجديد'
                       : 'مراجعة بقية المحفوظ'
                   }
                   icon="layers"

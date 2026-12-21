@@ -318,7 +318,7 @@ export function StudentActivitiesHome() {
           )}
         </View>
       )}
-      {revision('recent', 'مراجعة المحفوظ الحديث', data.recent)}
+      {revision('recent', 'مراجعة المحفوظ الجديد', data.recent)}
       {revision('rotating', 'مراجعة بقية المحفوظ', data.rotating)}
       {memoEdit && (
         <EditMemorization
@@ -336,7 +336,7 @@ export function StudentActivitiesHome() {
       )}
       {(sheet === 'recent' || sheet === 'rotating') && (
         <RevisionDetails
-          label={sheet === 'recent' ? 'المحفوظ الحديث' : 'بقية المحفوظ'}
+          label={sheet === 'recent' ? 'المحفوظ الجديد' : 'بقية المحفوظ'}
           portion={data[sheet]}
           surahs={names}
           onClose={() => setSheet(null)}

@@ -169,7 +169,7 @@ export function RevisionHelp({ onClose }: { onClose: () => void }) {
           className={`${typography.bodyMd} text-fg-secondary dark:text-fg-secondary-dark`}
           style={arabicText}
         >
-          تُراجع آخر 10 صفحات من محفوظك الحديث يوميًا خارج هذه الدورة، ويُضاف
+          تُراجع آخر 10 صفحات من محفوظك الجديد يوميًا خارج هذه الدورة، ويُضاف
           إليها الحفظ الجديد حتى بداية الدورة التالية.
         </Text>
       </ScrollView>

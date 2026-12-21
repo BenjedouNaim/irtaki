@@ -56,7 +56,7 @@ export function dailyWhatsAppMessage(
   }
 
   const revisions = [
-    { title: 'مراجعة المحفوظ الحديث', task: activity.recent },
+    { title: 'مراجعة المحفوظ الجديد', task: activity.recent },
     { title: 'مراجعة بقية المحفوظ', task: activity.rotating },
   ];
   for (const { title, task } of revisions) {

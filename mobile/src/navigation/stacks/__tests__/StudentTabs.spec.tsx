@@ -257,7 +257,7 @@ describe('Student daily activities', () => {
       recent: { ...data.recent, completed: true },
     });
     fireEvent.press(
-      screen.getByRole('checkbox', { name: 'مراجعة المحفوظ الحديث' }),
+      screen.getByRole('checkbox', { name: 'مراجعة المحفوظ الجديد' }),
     );
     await screen.findByText('تمّت المراجعة');
     expect(activities.updateStudentActivity).toHaveBeenCalledWith({
@@ -277,7 +277,7 @@ describe('Student daily activities', () => {
     expect(screen.queryByRole('link', { name: 'اقرأ التفسير' })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'التفسير' })).toBeNull();
     expect(
-      screen.getByRole('checkbox', { name: 'مراجعة المحفوظ الحديث' }),
+      screen.getByRole('checkbox', { name: 'مراجعة المحفوظ الجديد' }),
     ).toBeTruthy();
     fireEvent.press(screen.getByRole('button', { name: 'مشاركة على واتساب' }));
     const draft = new URL(open.mock.calls[0][0]).searchParams.get('text');
@@ -285,7 +285,7 @@ describe('Student daily activities', () => {
     expect(draft).not.toContain('*الحفظ*');
     expect(draft).not.toContain('*التكرار*');
     expect(draft).not.toContain('التفسير');
-    expect(draft).toContain('❌ *مراجعة المحفوظ الحديث*');
+    expect(draft).toContain('❌ *مراجعة المحفوظ الجديد*');
   });
   it.each([
     { surah: 1, start: 1, reader: 2 },
@@ -374,7 +374,7 @@ describe('Student daily activities', () => {
         '❌ *الحفظ*\nسورة البقرة، من الآية 1 إلى الآية 5\n\n' +
         '❌ *التكرار*\n50 مرة في مجلس واحد\n\n' +
         '❌ *التفسير (اختياري)*\n\n' +
-        '❌ *مراجعة المحفوظ الحديث*\nسورة الفاتحة، من الآية 1 إلى الآية 7\n\n' +
+        '❌ *مراجعة المحفوظ الجديد*\nسورة الفاتحة، من الآية 1 إلى الآية 7\n\n' +
         '❌ *مراجعة بقية المحفوظ*\nسورة البقرة، من الآية 1 إلى الآية 10',
     );
     expect(activities.updateStudentActivity).not.toHaveBeenCalled();
@@ -413,7 +413,7 @@ describe('Student daily activities', () => {
     expect(draft).toContain('✅ *الحفظ*');
     expect(draft).toContain('من 17:10 إلى 17:24 · 12 دقيقة');
     expect(draft).toContain('❌ *التكرار*');
-    expect(draft).toContain('✅ *مراجعة المحفوظ الحديث*');
+    expect(draft).toContain('✅ *مراجعة المحفوظ الجديد*');
     expect(draft).not.toContain('مراجعة بقية المحفوظ');
     expect(draft).toContain('❌ *التفسير (اختياري)*');
   });
