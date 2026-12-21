@@ -8,7 +8,7 @@ import { estimatedPageLabel } from './activity-pages';
 
 const activities = [
   { key: 'memorization', title: 'الحفظ والتكرار' },
-  { key: 'recent', title: 'مراجعة الحديث' },
+  { key: 'recent', title: 'مراجعة الجديد' },
   { key: 'rotating', title: 'مراجعة البقية' },
 ] as const;
 

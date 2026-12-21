@@ -10,7 +10,7 @@ export const weekTitle = (start: string, end: string) =>
     : `${formatArabicDate(start, { year: false })} – ${formatArabicDate(end, { year: false })}`;
 export const activityLabels = {
   memorization: 'الحفظ',
-  recent: 'مراجعة الحديث',
+  recent: 'مراجعة الجديد',
   rotating: 'مراجعة البقية',
 } as const;
 export const activityKinds = ['memorization', 'recent', 'rotating'] as const;
