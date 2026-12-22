@@ -2,7 +2,7 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '../..');
-const nativeInputs = /^(mobile\/(?:app\.json|app\.config\.[^/]+|package(?:-lock)?\.json|firebase\.json|babel\.config\.[^/]+|metro\.config\.[^/]+|assets\/images\/(?:icon|splash)\.png|scripts\/(?:build-android-release\.cjs|android-release-signing\.gradle)|certs\/.*|(?:android|ios|plugins|modules)\/.*))$/;
+const nativeInputs = /^(mobile\/(?:app\.json|app\.config\.[^/]+|package(?:-lock)?\.json|firebase\.json|babel\.config\.[^/]+|metro\.config\.[^/]+|assets\/images\/(?:icon|adaptive-icon|splash)\.png|scripts\/(?:build-android-release\.cjs|android-release-signing\.gradle)|certs\/.*|(?:android|ios|plugins|modules)\/.*))$/;
 
 function isVersionHigher(previous, next) {
   const parse = (v) => /^\d+\.\d+\.\d+$/.test(v) ? v.split('.').map(Number) : null;
