@@ -58,45 +58,26 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     >
       <StatusBar style="light" />
       <View
-        className="w-full"
-        style={{
-          aspectRatio: 1154 / 1363,
-          maxWidth: 520,
-          alignSelf: 'center',
-          direction: 'ltr',
-        }}
+        className="w-full items-center bg-identity rounded-b-[40px]"
+        style={{ paddingTop: insets.top + 12, paddingBottom: 12 }}
       >
         <Image
-          source={require('../../../../assets/images/login-hero.svg')}
-          style={{ width: '100%', height: '100%' }}
+          source={require('../../../../assets/images/splash.png')}
+          style={{ width: '74%', maxWidth: 320, aspectRatio: 1 }}
           contentFit="contain"
           accessibilityIgnoresInvertColors
           accessible={false}
         />
-        <Text
-          className={`${typography.displayLg} text-white`}
-          accessibilityRole="header"
-          style={{
-            position: 'absolute',
-            start: 36,
-            top: insets.top + 28,
-            // Leave room for the Arabic descender and kasra below the wordmark.
-            lineHeight: 72,
-            writingDirection: 'rtl',
-          }}
-        >
-          ارتقِ
-        </Text>
       </View>
 
       <View
         className="w-full px-5"
-        style={{ maxWidth: 520, alignSelf: 'center', gap: 36, paddingTop: 4 }}
+        style={{ maxWidth: 520, alignSelf: 'center', gap: 36, paddingTop: 24 }}
       >
         <View className="gap-3">
           <Text
             accessibilityRole="header"
-            className={`${typography.headingXl} text-brand dark:text-brand-dark`}
+            className={`${typography.headingXl} text-identity dark:text-identity-dark`}
             style={{
               writingDirection: 'rtl',
               textAlign: I18nManager.isRTL ? 'left' : 'right',

@@ -54,7 +54,7 @@ export function RequiredUpdateScreen() {
         contentInsetAdjustmentBehavior="automatic"
       >
         <Text
-          className={`${typography.displayLg} text-center text-brand dark:text-brand-dark`}
+          className={`${typography.displayLg} text-center text-identity dark:text-identity-dark`}
           style={{ lineHeight: 72, writingDirection: 'rtl' }}
         >
           ارتقِ

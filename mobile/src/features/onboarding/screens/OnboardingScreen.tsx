@@ -324,14 +324,14 @@ export function OnboardingScreen({ onRecorded }: { onRecorded: () => void }) {
         <View className="gap-5" testID="onboarding-path">
           <View className={`${rowStart} items-center gap-3 mb-2`}>
             <Image
-              source={require('../../../../assets/images/onboarding-steps.webp')}
-              style={{ width: 48, height: 48 }}
+              source={require('../../../../assets/images/mark.png')}
+              style={{ width: 48, height: 48, borderRadius: 12 }}
               contentFit="contain"
               accessible={false}
             />
             <Text
               accessibilityRole="header"
-              className={`${typography.headingXl} text-brand dark:text-brand-dark flex-1 text-right`}
+              className={`${typography.headingXl} text-identity dark:text-identity-dark flex-1 text-right`}
               style={{ ...arabicText, lineHeight: 44 }}
             >
               هل تتابع الحفظ حاليًا ضمن برنامج ارتق؟
