@@ -1,6 +1,6 @@
 import '@/global.css';
 import React, { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 import {
   DarkTheme,
   DefaultTheme,
@@ -17,6 +17,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { enforceRTL } from '@/shared/config/rtl';
+import { StartupSplash } from '@/shared/components/StartupSplash';
 import { AppViewport } from '@/shared/components/AppViewport';
 import { PushNotifications } from '@/features/notifications/components/PushNotifications';
 
@@ -29,6 +30,7 @@ import { useImmediateOtaUpdate } from '@/shared/updates/use-immediate-ota-update
 import { RequiredUpdateScreen } from '@/shared/updates/required-update-screen';
 
 SplashScreen.preventAutoHideAsync();
+if (Platform.OS === 'android') SplashScreen.setOptions({ duration: 0 });
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -62,7 +64,12 @@ export default function RootLayout() {
   useEffect(
     () =>
       useAuthStore.subscribe((next, previous) => {
-        if (next.userId !== previous.userId) queryClient.clear();
+        if (
+          next.userId !== previous.userId ||
+          next.role !== previous.role ||
+          next.supervisorScope !== previous.supervisorScope
+        )
+          queryClient.clear();
       }),
     [],
   );
@@ -78,7 +85,14 @@ export default function RootLayout() {
             skipAuth: true,
             headers: { Authorization: `Bearer ${token}` },
           });
-          useAuthStore.getState().setSession(token, me.role, me.id);
+          useAuthStore
+            .getState()
+            .setSession(
+              token,
+              me.role,
+              me.id,
+              ...(me.supervisor_scope ? [me.supervisor_scope] : []),
+            );
         }
       } catch {
         // Not authenticated
@@ -90,26 +104,21 @@ export default function RootLayout() {
     void restoreSession();
   }, [updateStatus]);
 
-  useEffect(() => {
-    if (
-      (fontsLoaded || fontError) &&
-      (updateStatus === 'required' ||
-        (updateStatus === 'allowed' && authHydrated))
-    ) {
-      SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded, fontError, authHydrated, updateStatus]);
+  const loading =
+    (!fontsLoaded && !fontError) ||
+    updateStatus === 'checking' ||
+    (updateStatus === 'allowed' && !authHydrated);
 
-  if ((!fontsLoaded && !fontError) || updateStatus === 'checking') {
-    return null;
-  }
+  // Android can show a plain system window instead of the native splash.
+  // Hand off to the branded first frame while the startup checks run.
+  useEffect(() => {
+    if (Platform.OS === 'android' || !loading) void SplashScreen.hideAsync();
+  }, [loading]);
+
+  if (loading) return <StartupSplash />;
 
   if (updateStatus === 'required') {
     return <RequiredUpdateScreen />;
-  }
-
-  if (!authHydrated) {
-    return null;
   }
 
   return (

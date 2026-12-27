@@ -58,7 +58,7 @@ export class NotificationPreferenceRepository implements INotificationPreference
          LEFT JOIN notification_preferences p
                 ON p.category = c.code
                AND p.user_id = $1
-        ORDER BY c.code ASC`,
+        WHERE c.code = 'N-08' ORDER BY c.code ASC`,
       [userId],
     );
 
@@ -79,7 +79,7 @@ export class NotificationPreferenceRepository implements INotificationPreference
     const rows = await this.dataSource.query<RawCategoryRow[]>(
       `SELECT code, description, is_mutable
          FROM notification_categories
-        WHERE code = $1
+        WHERE code = $1 AND code = 'N-08'
         LIMIT 1`,
       [code],
     );

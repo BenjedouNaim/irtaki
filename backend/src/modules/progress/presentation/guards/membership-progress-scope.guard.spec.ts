@@ -42,10 +42,10 @@ describe('MembershipProgressScopeGuard (TS §15.2)', () => {
     expect(dataSource.query).not.toHaveBeenCalled();
   });
 
-  it('bypasses scope check for Admin by early-return true (DEC-C07)', async () => {
+  it('bypasses scope check for Supervisor by early-return true (DEC-C07)', async () => {
     const ctx = mockContext(
       { id: validMembershipId },
-      { id: 'admin-1', role: UserRole.Admin },
+      { id: 'admin-1', role: UserRole.Supervisor },
     );
 
     const result = await guard.canActivate(ctx);

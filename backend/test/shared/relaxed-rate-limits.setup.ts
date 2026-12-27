@@ -15,4 +15,3 @@
  * limits that actually go to production are the ones asserted.
  */
 process.env.RATE_LIMIT_AUTH_PER_MINUTE = '100000';
-process.env.RATE_LIMIT_JOIN_REQUESTS_PER_MINUTE = '100000';

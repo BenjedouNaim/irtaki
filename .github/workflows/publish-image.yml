@@ -21,8 +21,13 @@ on:
       api-base-url:
         description: Public backend URL including /api/v1 (web image only)
         required: false
-        default: ""
         type: string
+        default: ""
+      firebase-web-config:
+        description: Public Firebase SDK configuration JSON (web image only)
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -55,11 +60,12 @@ jobs:
           IMAGE_SUFFIX: ${{ inputs.image }}
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-${IMAGE_SUFFIX}" >> "$GITHUB_OUTPUT"
 
-      - name: Configure web API URL
+      - name: Configure web build
         if: inputs.image == 'web'
         id: web-config
         env:
           API_BASE_URL: ${{ inputs.api-base-url }}
+          FIREBASE_WEB_CONFIG: ${{ inputs.firebase-web-config }}
         run: |
           if [[ -z "$API_BASE_URL" ]]; then
             if [[ "$PUBLISH_IMAGE" == "true" ]]; then
@@ -74,7 +80,21 @@ jobs:
             echo "::error::EXPO_PUBLIC_API_BASE_URL must be a single URL."
             exit 1
           fi
-          printf 'build-args=EXPO_PUBLIC_API_BASE_URL=%s\n' "$API_BASE_URL" >> "$GITHUB_OUTPUT"
+          if [[ -n "$FIREBASE_WEB_CONFIG" ]]; then
+            if ! FIREBASE_WEB_CONFIG=$(jq -ce 'select(type == "object") | {apiKey, authDomain, projectId, appId} | select(all(.[]; type == "string" and length > 0))' <<< "$FIREBASE_WEB_CONFIG"); then
+              echo "::error::EXPO_PUBLIC_FIREBASE_WEB_CONFIG must include apiKey, authDomain, projectId, and appId."
+              exit 1
+            fi
+          elif [[ "$PUBLISH_IMAGE" == "true" ]]; then
+            echo "::error::Set the EXPO_PUBLIC_FIREBASE_WEB_CONFIG repository variable to the Firebase Web app SDK configuration."
+            exit 1
+          fi
+          {
+            echo 'build-args<<WEB_BUILD_ARGS'
+            printf 'EXPO_PUBLIC_API_BASE_URL=%s\n' "$API_BASE_URL"
+            printf 'EXPO_PUBLIC_FIREBASE_WEB_CONFIG=%s\n' "$FIREBASE_WEB_CONFIG"
+            echo 'WEB_BUILD_ARGS'
+          } >> "$GITHUB_OUTPUT"
 
       - name: Image tags and labels
         id: meta

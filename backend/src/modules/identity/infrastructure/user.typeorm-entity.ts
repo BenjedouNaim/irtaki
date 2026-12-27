@@ -1,3 +1,4 @@
+import type { SupervisorScope } from '../domain/user-role.enum';
 import {
   Column,
   CreateDateColumn,
@@ -25,6 +26,8 @@ export class UserTypeOrmEntity {
     default: 'User',
   })
   role!: string;
+  @Column({ name: 'supervisor_scope', type: 'varchar', nullable: true })
+  supervisorScope!: SupervisorScope | null;
 
   @Column({ name: 'full_name', type: 'varchar', nullable: true })
   fullName!: string | null;

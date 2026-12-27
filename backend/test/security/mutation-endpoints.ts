@@ -1,10 +1,10 @@
 /**
- * F-TEST-03 — the canonical list of every mutating (POST/PATCH) route in
+ * F-TEST-03 — the canonical list of every mutating (POST/PATCH/PUT) route in
  * the system, plus the scanner that re-derives it from the controllers.
  *
  * The mass-assignment table is checked against {@link MUTATION_ROUTES}, and
  * {@link scanControllerMutationRoutes} re-derives the same list straight
- * from `src/**|/*.controller.ts`. A `@Post`/`@Patch` added later therefore
+ * from `src/**|/*.controller.ts`. A `@Post`/`@Patch`/`@Put` added later therefore
  * fails the security suite until it is given a mass-assignment case —
  * which is what makes "every mutation endpoint" a verifiable claim rather
  * than a hand-counted one.
@@ -13,7 +13,7 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 
 /**
- * Every POST/PATCH route, as `METHOD /path`. DELETE routes are excluded:
+ * Every POST/PATCH/PUT route, as `METHOD /path`. DELETE routes are excluded:
  * they carry no request body, so mass assignment does not apply to them
  * (`DELETE /groups/{id}`, `DELETE /devices/{id}`, `DELETE /memberships/{id}`).
  */
@@ -24,20 +24,15 @@ export const MUTATION_ROUTES: readonly string[] = [
   'POST /onboarding/memorization-preview',
   'PATCH /me/activities',
   'PATCH /me',
+  'PATCH /onboarding/:id/group',
   'PATCH /users/:id/role',
-  'POST /join-requests',
-  'POST /join-requests/:id/accept',
-  'POST /join-requests/:id/reject',
   'POST /groups',
   'PATCH /groups/:id',
   'PATCH /groups/:id/lifecycle',
   'PATCH /groups/:id/staff',
-  'PATCH /groups/:id/enrollment',
+  'PUT /groups/:id/attendance',
   'POST /devices',
   'PATCH /me/notification-preferences',
-  'POST /memberships/:id/payments',
-  'POST /daily-reports',
-  'POST /weekly-reports/:id/confirm',
 ];
 
 const CONTROLLER_DECORATOR = /@Controller\(\s*(?:'([^']*)')?\s*\)/;

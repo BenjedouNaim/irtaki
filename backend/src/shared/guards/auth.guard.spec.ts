@@ -1,4 +1,8 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  ExecutionContext,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from './auth.guard';
 import type { IFirebaseIdentity } from '../../modules/identity/domain/firebase-identity.interface';
@@ -30,6 +34,31 @@ describe('AuthGuard (Firebase)', () => {
     jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
   });
 
+  it.each([UserRole.Student, UserRole.Teacher])(
+    'selects supervision only with a persisted grant for %s',
+    async (role) => {
+      identity.verify.mockResolvedValue({ uid: 'uid' });
+      const { req, ctx } = context('Bearer verified');
+      findByFirebaseUid.mockResolvedValue({
+        id: 'id',
+        role,
+        supervisorScope: 'Male',
+      });
+      await guard.canActivate(ctx);
+      expect(req.user).toMatchObject({ role });
+      expect(req.user).not.toHaveProperty('supervisorScope');
+      Object.assign(req.headers, { 'x-active-role': 'Supervisor' });
+      await guard.canActivate(ctx);
+      expect(req.user).toMatchObject({
+        role: 'Supervisor',
+        supervisorScope: 'Male',
+      });
+      findByFirebaseUid.mockResolvedValue({ id: 'id', role });
+      await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    },
+  );
   it('allows explicitly public routes without a token', async () => {
     jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(true);
     expect(await guard.canActivate(context().ctx)).toBe(true);
@@ -68,7 +97,7 @@ describe('AuthGuard (Firebase)', () => {
     identity.verify.mockResolvedValue({
       uid: 'google-uid',
       email: 'user@gmail.com',
-      role: 'Admin',
+      role: 'Supervisor',
     });
     const user = new User({
       firebaseUid: 'google-uid',

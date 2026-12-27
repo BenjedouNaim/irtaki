@@ -1,3 +1,6 @@
+import type { SupervisorScope } from '../../identity/domain/user-role.enum';
+import { IsUUID, IsOptional } from 'class-validator';
+import { Param, ParseUUIDPipe, Patch } from '@nestjs/common';
 import {
   Body,
   Controller,
@@ -11,9 +14,6 @@ import {
 import { Roles, RateLimitGuard } from '../../../shared';
 import type { Request } from 'express';
 
-interface AuthenticatedRequest extends Request {
-  user: { id: string };
-}
 import { UserRole } from '../../identity/domain/user-role.enum';
 import { OnboardingUseCase } from '../application/onboarding/onboarding.use-case';
 import {
@@ -22,11 +22,42 @@ import {
   PreviewMemorizationDto,
 } from '../application/onboarding/onboarding.dto';
 
+interface AuthenticatedRequest extends Request {
+  user: { id: string; supervisorScope: SupervisorScope };
+}
+
+class PlacementDto {
+  @IsUUID() group_id!: string;
+  @IsOptional() @IsUUID() from_group_id?: string;
+}
+
 @Controller('onboarding')
 @Roles(UserRole.User)
 export class OnboardingController {
   constructor(private readonly onboarding: OnboardingUseCase) {}
 
+  @Roles(UserRole.Supervisor)
+  @Get(':id')
+  review(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.onboarding.review(id, req.user.supervisorScope);
+  }
+  @Roles(UserRole.Supervisor)
+  @Patch(':id/group')
+  place(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PlacementDto,
+  ) {
+    return this.onboarding.place(
+      id,
+      req.user.supervisorScope,
+      dto.group_id,
+      dto.from_group_id ?? null,
+    );
+  }
   @Get()
   status(@Req() req: AuthenticatedRequest) {
     return this.onboarding.status(req.user.id);

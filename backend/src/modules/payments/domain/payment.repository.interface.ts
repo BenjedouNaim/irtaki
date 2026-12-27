@@ -46,7 +46,7 @@ export interface RecordPaidCycleInput {
   cycleIndex: number;
   /** BR-31's fixed fee — supplied by the domain, never by a client. */
   amount: number;
-  /** BR-34 — the Assistant who asserted it (`payment_records.recorded_by`). */
+  /** BR-34 — the recorder who asserted it (`payment_records.recorded_by`). */
   recordedBy: string;
   /** When it was recorded (`payment_records.paid_at`). */
   paidAt: Date;

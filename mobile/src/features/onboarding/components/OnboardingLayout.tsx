@@ -39,7 +39,7 @@ export function OnboardingHeader({
           </Pressable>
         )}
         <Text
-          className={`${typography.headingXl} text-brand dark:text-brand-dark`}
+          className={`${typography.headingXl} text-identity dark:text-identity-dark`}
           style={{ lineHeight: 46 }}
         >
           ارتقِ
@@ -57,7 +57,7 @@ export function OnboardingHeader({
           style={{ direction: 'rtl' }}
         >
           <View
-            className="h-full bg-primary dark:bg-primary-dark rounded-full"
+            className="h-full bg-identity dark:bg-identity-dark rounded-full"
             style={{ width: `${progress * 100}%`, alignSelf: 'flex-start' }}
           />
         </View>
@@ -125,7 +125,7 @@ export function StepTitle({
         )}
         <Text
           accessibilityRole="header"
-          className={`${typography.headingLg} flex-1 text-brand dark:text-brand-dark text-right`}
+          className={`${typography.headingLg} flex-1 text-identity dark:text-identity-dark text-right`}
           style={{ ...arabicText, lineHeight: 38 }}
         >
           {title}

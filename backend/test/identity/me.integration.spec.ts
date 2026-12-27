@@ -56,11 +56,11 @@ describe('GET & PATCH /me (API-007 & API-008 Integration)', () => {
     fullName: string | null = null,
     gender: 'Male' | 'Female' | null = null,
   ): Promise<{ accessToken: string; userId: string; userEmail: string }> {
-    // If role is Admin, respect DB-UQ-08 (single admin system-wide)
-    if (role === UserRole.Admin) {
+    // If role is Supervisor, respect DB-UQ-08 (single admin system-wide)
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -239,7 +239,7 @@ describe('GET & PATCH /me (API-007 & API-008 Integration)', () => {
         .set('Authorization', `Bearer ${accessToken}`)
         .send({
           timezone: 'Asia/Riyadh',
-          role: 'Admin',
+          role: 'Supervisor',
           full_name: 'مهاجم',
           gender: 'Female',
           email: 'hacked@test-me.com',
@@ -273,9 +273,8 @@ describe('GET & PATCH /me (API-007 & API-008 Integration)', () => {
 
   describe('Authorization across all 5 roles (Parameterized)', () => {
     const roles: UserRole[] = [
-      UserRole.Admin,
+      UserRole.Supervisor,
       UserRole.Teacher,
-      UserRole.Assistant,
       UserRole.Student,
       UserRole.User,
     ];

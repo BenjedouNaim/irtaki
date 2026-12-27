@@ -1,4 +1,4 @@
-import { addDays } from '../../reports/domain/local-date';
+import { addDays } from '../../../shared/calendar/local-date';
 
 /**
  * VO-05 `PaymentCycle` (DMS §8.4/§23, SAS §18.5) — one 3-month billing

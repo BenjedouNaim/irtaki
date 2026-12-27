@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/shared/auth/authStore';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -25,7 +26,7 @@ import { useThemeColors } from '@/shared/theme/colors';
 import { rowStart, itemsStart } from '@/shared/theme/rtl';
 import { createGroup, listUsersByRole, UserListItem } from '@/shared/api';
 import { ApiError } from '@/shared/api/types';
-import { RECITATION_DAYS_MAP } from '@/features/joinRequests/screens/JoinStepperScreen';
+import { RECITATION_DAYS_MAP } from '@/shared/utils/recitation-day';
 import { StaffPickerSheet } from '../components/StaffPickerSheet';
 
 export const createGroupSchema = z.object({
@@ -42,7 +43,6 @@ export const createGroupSchema = z.object({
     .min(1, 'يوم التسميع غير صالح')
     .max(7, 'يوم التسميع غير صالح'),
   teacher_id: z.string().min(1, 'يرجى اختيار المعلّم'),
-  assistant_id: z.string().min(1, 'يرجى اختيار المساعد'),
 });
 
 export type CreateGroupFormData = z.infer<typeof createGroupSchema>;
@@ -63,7 +63,7 @@ const DAY_LETTERS: Record<number, string> = {
   5: 'ج',
 };
 
-type PickerRole = 'teacher' | 'assistant';
+type PickerRole = 'teacher';
 
 function StaffPickerRow({
   selected,
@@ -125,7 +125,7 @@ function StaffPickerRow({
 
 /**
  * SCR-28 Create Group (Figma 39:230): name, gender segments, the 7-day
- * picker (fixed at creation, BR), and Teacher/Assistant pickers opening a
+ * picker (fixed at creation, BR), and Teacher pickers opening a
  * candidate sheet. Validation and the 409/422 handling are unchanged.
  */
 export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
@@ -135,15 +135,16 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
   // Form state
   const [name, setName] = useState('');
   const [isNameFocused, setIsNameFocused] = useState(false);
-  const [gender, setGender] = useState<'Male' | 'Female' | null>(null);
+  const scope = useAuthStore((s) => s.supervisorScope);
+  const fixedGender = scope === 'Male' || scope === 'Female' ? scope : null;
+  const [selectedGender, setGender] = useState<'Male' | 'Female' | null>(null);
+  const gender = fixedGender ?? selectedGender;
   const [recitationDay, setRecitationDay] = useState<number | null>(null);
   const [teacherId, setTeacherId] = useState<string | null>(null);
-  const [assistantId, setAssistantId] = useState<string | null>(null);
   const [openPicker, setOpenPicker] = useState<PickerRole | null>(null);
 
   // Staff options state
   const [teachers, setTeachers] = useState<UserListItem[]>([]);
-  const [assistants, setAssistants] = useState<UserListItem[]>([]);
   const [isLoadingStaff, setIsLoadingStaff] = useState(true);
   const [staffError, setStaffError] = useState<string | null>(null);
 
@@ -156,19 +157,13 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
     setIsLoadingStaff(true);
     setStaffError(null);
     try {
-      const [teachersRes, assistantsRes] = await Promise.all([
-        listUsersByRole('Teacher'),
-        listUsersByRole('Assistant'),
-      ]);
+      const teachersRes = await listUsersByRole('Teacher');
       setTeachers(teachersRes.data);
-      setAssistants(assistantsRes.data);
     } catch (err) {
       if (err instanceof ApiError) {
-        setStaffError(
-          err.message || 'تعذر تحميل قائمة الكادر الإداري والتعليمي',
-        );
+        setStaffError(err.message || 'تعذر تحميل قائمة المعلمين');
       } else {
-        setStaffError('تعذر الاتصال بالخادم لتحميل قائمة المعلمين والمساعدين.');
+        setStaffError('تعذر الاتصال بالخادم لتحميل قائمة المعلمين.');
       }
     } finally {
       setIsLoadingStaff(false);
@@ -210,9 +205,6 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
     if (sectionKey === 'teacher') {
       setTeacherId(id);
       clearError('teacher_id');
-    } else {
-      setAssistantId(id);
-      clearError('assistant_id');
     }
     setOpenPicker(null);
   };
@@ -225,7 +217,6 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
       gender: gender || '',
       recitation_day: recitationDay ?? undefined,
       teacher_id: teacherId || '',
-      assistant_id: assistantId || '',
     });
 
     if (!validationResult.success) {
@@ -235,7 +226,6 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
         gender: fieldErrors.gender?.[0],
         recitation_day: fieldErrors.recitation_day?.[0],
         teacher_id: fieldErrors.teacher_id?.[0],
-        assistant_id: fieldErrors.assistant_id?.[0],
       });
       return;
     }
@@ -249,7 +239,6 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
         gender: gender!,
         recitation_day: recitationDay!,
         teacher_id: teacherId!,
-        assistant_id: assistantId!,
       });
 
       const newGroupId = response.data.id;
@@ -286,8 +275,6 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
   };
 
   const selectedTeacher = teachers.find((t) => t.id === teacherId) ?? null;
-  const selectedAssistant =
-    assistants.find((a) => a.id === assistantId) ?? null;
 
   return (
     <KeyboardAvoidingView
@@ -317,7 +304,7 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
           <Text
             className={`w-full ${typography.bodyMd} text-right text-fg-secondary dark:text-fg-secondary-dark`}
           >
-            تُنشأ المجموعة مغلقة التسجيل ونشطة. يوم التسميع لا يُعدَّل لاحقًا.
+            تُنشأ الحلقة نشطة.
           </Text>
         </View>
 
@@ -379,7 +366,7 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
               ]}
               value={gender}
               onChange={handleGenderSelect}
-              disabled={isSubmitting}
+              disabled={isSubmitting || !!fixedGender}
               accessibilityLabel="الجنس"
               testID="gender"
             />
@@ -468,28 +455,6 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
                   testID="teacher-picker"
                 />
               </FormField>
-
-              <FormField
-                label="المساعد"
-                required
-                error={errors.assistant_id}
-                testID="assistant-select-field"
-                className="mb-0"
-              >
-                <StaffPickerRow
-                  selected={selectedAssistant}
-                  placeholder={
-                    assistants.length === 0
-                      ? 'لا يوجد مساعدون إداريون مسجلون حاليًا'
-                      : 'اختر المساعد'
-                  }
-                  roleLabel="مساعد"
-                  error={Boolean(errors.assistant_id)}
-                  disabled={isSubmitting || assistants.length === 0}
-                  onPress={() => setOpenPicker('assistant')}
-                  testID="assistant-picker"
-                />
-              </FormField>
             </>
           )}
         </View>
@@ -507,31 +472,18 @@ export function CreateGroupScreen({ onSuccess }: CreateGroupScreenProps) {
 
       <StaffPickerSheet
         visible={openPicker !== null}
-        title={openPicker === 'assistant' ? 'اختيار المساعد' : 'اختيار المعلّم'}
+        title="اختيار المعلّم"
         subtitle="الاختيار من قائمة المستخدمين بالدور المطابق."
-        sections={
-          openPicker === 'assistant'
-            ? [
-                {
-                  key: 'assistant',
-                  label: 'المساعد',
-                  roleLabel: 'مساعد',
-                  candidates: assistants,
-                  selectedId: assistantId,
-                  emptyMessage: 'لا يوجد مساعدون إداريون مسجلون حاليًا',
-                },
-              ]
-            : [
-                {
-                  key: 'teacher',
-                  label: 'المعلّم',
-                  roleLabel: 'معلّم',
-                  candidates: teachers,
-                  selectedId: teacherId,
-                  emptyMessage: 'لا يوجد معلمون مسجلون حاليًا',
-                },
-              ]
-        }
+        sections={[
+          {
+            key: 'teacher',
+            label: 'المعلّم',
+            roleLabel: 'معلّم',
+            candidates: teachers,
+            selectedId: teacherId,
+            emptyMessage: 'لا يوجد معلمون مسجلون حاليًا',
+          },
+        ]}
         activeKey={openPicker ?? 'teacher'}
         onSelect={handleStaffSelect}
         onClose={() => setOpenPicker(null)}

@@ -1,25 +1,6 @@
 import { fixtureToken, signInFixture } from './firebase-fixtures';
-/**
- * F-TEST-02 — the parameterized authorization-matrix suite (TS §36's first
- * row: "Parameterized Supertest suite hitting every endpoint with every
- * role, asserting the authorization matrix (§15.1) exactly").
- *
- * The matrix itself lives next door in `authorization-matrix.ts`, declared
- * as data transcribed from APIS §6.1 so it can be diffed against the
- * document by eye. This file only builds the fixture graph and turns each
- * declared cell into HTTP assertions:
- *
- *   54 endpoints × 5 roles = 270 cells, plus one *same-role, wrong-scope*
- *   test for every cell whose route carries a resource id (TS §36's
- *   ScopeGuard row: "one test as the legitimate owner (200), one as a
- *   different, otherwise-valid staff member of a *different* group (403)").
- *
- * This is a superset check, not a replacement: each feature's own suite
- * still owns its business rules, response shapes and row-level scoping.
- * What this suite owns is the claim that no cell of §6.1 was missed.
- */
+/** Exercise each role and endpoint with real credentials from the test provider. */
 import { HttpStatus, INestApplication } from '@nestjs/common';
-import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
@@ -27,16 +8,12 @@ import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
-import { WEEKLY_REPORT_FINALIZATION_CRON } from '../../src/modules/reports/infrastructure/jobs/weekly-report-finalization.job';
 import { ErrorEnvelope } from '../../src/shared/filters/http-exception.filter';
 import {
   AUTHORIZATION_MATRIX,
-  DEC_B09,
   EndpointAuthz,
-  INVERTED_EXCLUSIONS,
   Role,
   ROLES,
-  SRS_10_TEACHER_PAYMENTS,
   endpointOf,
   isAllowed,
   isScoped,
@@ -85,23 +62,15 @@ interface Actor {
 interface Side {
   groupId: string;
   teacher: Actor;
-  assistant: Actor;
   student: Actor;
   membershipId: string;
   /** A `User` holding a Pending join request on this side's group. */
   applicant: Actor;
-  joinRequestId: string;
 }
 
 interface Plan {
   path: string;
   body?: Record<string, unknown>;
-  /**
-   * Overrides the default caller for this cell. Used only where the default
-   * side-A actor cannot legitimately make the call — e.g. the Student who
-   * owns the confirmable weekly report is not side A's student, and the User
-   * submitting a fresh join request must be one who holds none (BR-01).
-   */
   actor?: Actor;
 }
 
@@ -145,8 +114,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
   let suiteStartedAt: Date;
   let sideA: Side;
   let sideB: Side;
-  /** A Student whose group recites *today*, with an Open weekly report. */
-  let weeklyOwner: { actor: Actor; membershipId: string; reportId: string };
   /** The device the `owner` cell deletes — one per role. */
   const ownDevices = new Map<Role, string>();
   /**
@@ -170,16 +137,10 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
     // fails this suite and every suite behind it on the shared database.
     stopScheduledJobs(app);
 
-    // DS-02's cron must not finalise the fixture week mid-suite (ADR-024).
-    void app
-      .get(SchedulerRegistry)
-      .getCronJob(WEEKLY_REPORT_FINALIZATION_CRON)
-      .stop();
-
     dataSource = app.get(DataSource);
     await cleanDatabase();
 
-    // The seeded Admin is not this suite's user and therefore survives
+    // The seeded Supervisor is not this suite's user and therefore survives
     // `cleanDatabase`, but the AuditEntry rows this suite makes it write
     // (LOGIN per FR-AUTH-07, GROUP_CREATED, STAFF_REASSIGNED) must not
     // outlive the run — `GET /audit` is itself an endpoint under test.
@@ -187,7 +148,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
     admin = await loginSeededAdmin();
     sideA = await buildSide('a');
     sideB = await buildSide('b');
-    weeklyOwner = await buildWeeklyOwner();
 
     for (const role of ROLES) {
       const owner = actorFor(role, 'owner');
@@ -271,8 +231,7 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
     await dataSource.query(
       `DELETE FROM groups
        WHERE name LIKE $2
-          OR teacher_id IN (${USERS})
-          OR assistant_id IN (${USERS})`,
+          OR teacher_id IN (${USERS})`,
       both,
     );
     for (const table of [
@@ -293,20 +252,20 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
   }
 
   /**
-   * INV-02 / DB-UQ-08 keep the Admin a singleton, so the suite adopts the
-   * seeded one rather than creating a second (SRS §14.2: an Admin "may not
-   * create another Admin").
+   * INV-02 / DB-UQ-08 keep the Supervisor a singleton, so the suite adopts the
+   * seeded one rather than creating a second (SRS §14.2: an Supervisor "may not
+   * create another Supervisor").
    */
   async function loginSeededAdmin(): Promise<Actor> {
     const rows: Array<{ id: string; email: string }> = await dataSource.query(
-      "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+      "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
     );
     const accessToken = await login(rows[0].email);
     return {
       userId: rows[0].id,
       email: rows[0].email,
       accessToken,
-      role: 'Admin',
+      role: 'Supervisor',
     };
   }
 
@@ -338,23 +297,16 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
 
   async function createGroup(
     teacherId: string,
-    assistantId: string,
     recitationDay: number,
   ): Promise<string> {
     const groupId = uuidv7();
     await dataSource.query(
       `INSERT INTO groups (
          id, name, gender, recitation_day, enrollment_status,
-         lifecycle_state, teacher_id, assistant_id, created_by,
+         lifecycle_state, teacher_id,  created_by,
          created_at, updated_at
-       ) VALUES ($1, $2, 'Male', $3, 'Open', 'Active', $4, $5, $4, now(), now())`,
-      [
-        groupId,
-        `${GROUP_PREFIX} ${uuidv7()}`,
-        recitationDay,
-        teacherId,
-        assistantId,
-      ],
+       ) VALUES ($1, $2, 'Male', $3, 'Open', 'Active', $4, $4, now(), now())`,
+      [groupId, `${GROUP_PREFIX} ${uuidv7()}`, recitationDay, teacherId],
     );
     return groupId;
   }
@@ -375,77 +327,19 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
     return membershipId;
   }
 
-  async function createJoinRequest(groupId: string): Promise<{
-    applicant: Actor;
-    joinRequestId: string;
-  }> {
-    const applicant = await makeActor('User', 'applicant');
-    const joinRequestId = uuidv7();
-    await dataSource.query(
-      `INSERT INTO join_requests (
-         id, user_id, group_id, full_name, gender, age, phone_number,
-         occupation, city, memorized_hizb_count, tajweed_level,
-         studied_tajweed_theory, studied_qalun, fee_agreement, program_goal,
-         score, status
-       ) VALUES ($1, $2, $3, 'مترشح الاختبار', 'Male', 26, '+21698123456',
-                 'مهندس', 'تونس', 10, 'Advanced', true, true, true,
-                 'Memorization', 58.33, 'Pending')`,
-      [joinRequestId, applicant.userId, groupId],
-    );
-    return { applicant, joinRequestId };
-  }
-
   async function buildSide(label: 'a' | 'b'): Promise<Side> {
     const teacher = await makeActor('Teacher', `teacher-${label}`);
-    const assistant = await makeActor('Assistant', `assistant-${label}`);
-    const groupId = await createGroup(
-      teacher.userId,
-      assistant.userId,
-      otherIsoDay,
-    );
+    const groupId = await createGroup(teacher.userId, otherIsoDay);
     const student = await makeActor('Student', `student-${label}`);
     const membershipId = await enrol(student.userId, groupId);
-    const { applicant, joinRequestId } = await createJoinRequest(groupId);
+    const applicant = await makeActor('User', label + '-user');
     return {
       groupId,
       teacher,
-      assistant,
       student,
       membershipId,
       applicant,
-      joinRequestId,
     };
-  }
-
-  /**
-   * `POST /weekly-reports/{id}/confirm` is only confirmable on the group's
-   * recitation day (VR-21), so its owner needs a group that recites today.
-   */
-  async function buildWeeklyOwner(): Promise<{
-    actor: Actor;
-    membershipId: string;
-    reportId: string;
-  }> {
-    const teacher = await makeActor('Teacher', 'teacher-w');
-    const assistant = await makeActor('Assistant', 'assistant-w');
-    const groupId = await createGroup(
-      teacher.userId,
-      assistant.userId,
-      todayIsoDay,
-    );
-    const actor = await makeActor('Student', 'student-w');
-    const membershipId = await enrol(actor.userId, groupId);
-    const reportId = uuidv7();
-    await dataSource.query(
-      `INSERT INTO weekly_reports (
-         id, membership_id, week_start, week_end, expected_days,
-         missed_daily_reports, missed_daily_memorization,
-         missed_daily_revision, missed_50_repetitions, missed_single_session,
-         attended_recitation_call, state
-       ) VALUES ($1, $2, $3::date, $4::date, 6, 0, 0, 0, 0, 0, false, 'Open')`,
-      [reportId, membershipId, shift(today, -6), today],
-    );
-    return { actor, membershipId, reportId };
   }
 
   async function createDevice(owner: Actor): Promise<string> {
@@ -467,12 +361,11 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
   function actorFor(role: Role, variant: Variant): Actor {
     const side = variant === 'owner' ? sideA : sideB;
     switch (role) {
-      case 'Admin':
+      case 'Supervisor':
         return admin;
       case 'Teacher':
         return side.teacher;
-      case 'Assistant':
-        return side.assistant;
+
       case 'Student':
         return side.student;
       case 'User':
@@ -482,8 +375,8 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
 
   /**
    * The caller for a cell, after any plan-level override. `DELETE /devices/{id}`
-   * is "own" for all five roles and DB-UQ-08 forbids a second Admin, so the
-   * Admin's wrong-scope caller there is a different *user* rather than a
+   * is "own" for all five roles and DB-UQ-08 forbids a second Supervisor, so the
+   * Supervisor's wrong-scope caller there is a different *user* rather than a
    * same-role peer; every other wrong-scope caller in the suite is same-role.
    */
   function callerFor(
@@ -497,7 +390,7 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
     }
     if (
       variant === 'foreign' &&
-      role === 'Admin' &&
+      role === 'Supervisor' &&
       endpoint.api === 'API-049'
     ) {
       return sideB.teacher;
@@ -538,21 +431,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
     return body === undefined ? test : test.send(body);
   }
 
-  const JOIN_REQUEST_BODY = {
-    full_name: 'أحمد التونسي',
-    gender: 'Male',
-    age: 26,
-    phone_number: '+21698123456',
-    occupation: 'مهندس برمجيات',
-    city: 'تونس',
-    memorized_ahzab: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    tajweed_level: 'Advanced',
-    studied_tajweed_theory: true,
-    studied_qalun: true,
-    fee_agreement: true,
-    program_goal: 'Memorization',
-  };
-
   /**
    * Builds the request for one cell. `variant` picks whose resource is
    * named only where a *fresh* one is needed (writes that cannot repeat);
@@ -584,8 +462,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
         return { path: '/me/dashboard' };
       case 'API-010':
         return { path: '/groups' };
-      case 'API-011':
-        return { path: '/groups/available?gender=Male' };
       case 'API-012':
         return { path: `/groups/${sideA.groupId}` };
       case 'API-013':
@@ -596,18 +472,12 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
             gender: 'Male',
             recitation_day: otherIsoDay,
             teacher_id: sideA.teacher.userId,
-            assistant_id: sideA.assistant.userId,
           },
         };
       case 'API-014':
         return {
           path: `/groups/${allowed ? await throwawayGroup() : sideA.groupId}`,
           body: { name: `${GROUP_PREFIX} renamed ${uuidv7()}` },
-        };
-      case 'API-015':
-        return {
-          path: `/groups/${sideA.groupId}/enrollment`,
-          body: { enrollment_status: 'Open' },
         };
       case 'API-016':
         return {
@@ -623,36 +493,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
         return {
           path: `/groups/${allowed ? await throwawayGroup() : sideA.groupId}`,
         };
-      case 'API-019':
-        // BR-01 — a User may hold at most one Pending request, so the allowed
-        // caller is a User who holds none. Refused roles keep their own actor.
-        return {
-          path: '/join-requests',
-          body: { ...JOIN_REQUEST_BODY, group_id: sideA.groupId },
-          actor: allowed ? await makeActor('User', 'submitter') : undefined,
-        };
-      case 'API-020':
-        return { path: '/join-requests/mine' };
-      case 'API-021':
-        return { path: '/join-requests?status=pending' };
-      case 'API-022':
-        return { path: `/join-requests/${sideA.joinRequestId}` };
-      case 'API-023':
-        return {
-          path: `/join-requests/${
-            allowed
-              ? (await createJoinRequest(sideA.groupId)).joinRequestId
-              : sideA.joinRequestId
-          }/accept`,
-        };
-      case 'API-024':
-        return {
-          path: `/join-requests/${
-            allowed
-              ? (await createJoinRequest(sideA.groupId)).joinRequestId
-              : sideA.joinRequestId
-          }/reject`,
-        };
       case 'API-025':
         return { path: '/memberships/mine' };
       case 'API-026':
@@ -663,45 +503,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
             allowed ? await throwawayMembership() : sideA.membershipId
           }`,
         };
-      case 'API-028':
-        return { path: `/memberships/${sideA.membershipId}/recovery` };
-      case 'API-029':
-        return { path: '/daily-reports/today' };
-      case 'API-030':
-        return {
-          path: '/daily-reports',
-          body: { type: 'Absent', absence_reason: 'Other' },
-        };
-      case 'API-031':
-        return { path: '/daily-reports' };
-      case 'API-032':
-        return { path: `/memberships/${sideA.membershipId}/daily-reports` };
-      case 'API-033':
-        return { path: '/weekly-reports/current' };
-      case 'API-034':
-        // VR-21 confines confirmation to the group's recitation day, so the
-        // owner is the Student whose group recites today. The wrong-scope
-        // caller is side A's Student: same role, another student's report.
-        return {
-          path: `/weekly-reports/${weeklyOwner.reportId}/confirm`,
-          body: { attended_recitation_call: true },
-          actor:
-            variant === 'owner' && role === 'Student'
-              ? weeklyOwner.actor
-              : undefined,
-        };
-      case 'API-035':
-        return { path: '/weekly-reports' };
-      case 'API-036':
-        return { path: `/memberships/${sideA.membershipId}/weekly-reports` };
-      case 'API-037':
-        return { path: '/me/performance' };
-      case 'API-038':
-        return { path: `/groups/${sideA.groupId}/performance` };
-      case 'API-039':
-        return { path: `/memberships/${sideA.membershipId}/performance` };
-      case 'API-040':
-        return { path: `/groups/${sideA.groupId}/at-risk` };
       case 'API-041':
         return { path: '/me/progress' };
       case 'API-042':
@@ -710,25 +511,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
         return { path: '/quran/surahs' };
       case 'API-044':
         return { path: '/quran/hizb-boundaries' };
-      case 'API-045':
-        return { path: '/me/payments' };
-      case 'API-046':
-        return { path: `/groups/${sideA.groupId}/payments` };
-      case 'API-047':
-        // DB-UQ-06 makes cycle 0 payable exactly once per membership, so the
-        // allowed caller always gets a membership of side A's group that has
-        // never been paid; every refused caller aims at side A's own student.
-        return {
-          path: `/memberships/${
-            allowed
-              ? await enrol(
-                  (await makeActor('Student', 'payable')).userId,
-                  sideA.groupId,
-                )
-              : sideA.membershipId
-          }/payments`,
-          body: { cycle_index: 0 },
-        };
       case 'API-048':
         return {
           path: '/devices',
@@ -746,7 +528,7 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
       case 'API-051':
         return {
           path: '/me/notification-preferences',
-          body: { category: 'N-01', muted: true },
+          body: { category: 'N-08', muted: true },
         };
       case 'API-052': {
         const target = allowed
@@ -765,8 +547,6 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
       }
       case 'API-053':
         return { path: '/users' };
-      case 'API-054':
-        return { path: '/audit' };
       default:
         throw new Error(`No request plan declared for ${api}`);
     }
@@ -774,11 +554,7 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
 
   /** A group nothing references — safe to rename, archive, restaff, delete. */
   async function throwawayGroup(): Promise<string> {
-    return createGroup(
-      sideA.teacher.userId,
-      sideA.assistant.userId,
-      otherIsoDay,
-    );
+    return createGroup(sideA.teacher.userId, otherIsoDay);
   }
 
   /** A membership that exists only to be terminated (BR-05 cascade). */
@@ -790,13 +566,13 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
   // ─────────────────────────── the runner ──────────────────────────────
 
   /**
-   * The API-049 `foreign` caller for the Admin is a different *user*, not a
-   * different Admin, because DB-UQ-08 makes the Admin a singleton. Every
+   * The API-049 `foreign` caller for the Supervisor is a different *user*, not a
+   * different Supervisor, because DB-UQ-08 makes the Supervisor a singleton. Every
    * other wrong-scope caller in the suite is same-role by construction.
    */
   function foreignLabel(endpoint: EndpointAuthz, role: Role): string {
-    if (endpoint.api === 'API-049' && role === 'Admin') {
-      return 'a different user (DB-UQ-08 allows only one Admin)';
+    if (endpoint.api === 'API-049' && role === 'Supervisor') {
+      return 'a different user (DB-UQ-08 allows only one Supervisor)';
     }
     return `a different, otherwise-valid ${role} of another group`;
   }
@@ -851,6 +627,11 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
       callerFor(endpoint, role, 'owner', plan).accessToken,
       plan.body,
     );
+    if (endpoint.api === 'API-051') {
+      expect(res.status).toBe(422);
+      expect(res.body).toMatchObject({ error: 'ACCOUNT_CRITICAL_CATEGORY' });
+      return res;
+    }
     // The failing body is folded into the assertion so a red cell reports
     // *why* the endpoint refused, not just the number it refused with.
     expect({
@@ -875,19 +656,10 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
     ),
   )('%s', (_label, endpoint) => {
     it(`APIS §6.1 row: ${endpoint.matrixRow}`, () => {
-      // The `cells` this suite asserts must be the five columns of the §6.1
-      // row quoted in the test name — nothing else. Reading the columns back
-      // out of the row string turns "I transcribed it correctly" from a claim
-      // into a check: a cell edited without editing the quoted row (or the
-      // reverse) fails here, before any HTTP call is made.
       const columns = endpoint.matrixRow
         .split('|')
-        .slice(-5)
-        .map((column) => column.trim())
-        // A `🚫` column names the decision that blocks it — "🚫 (DEC-B09)",
-        // "🚫 (SRS §10)". The legend value is the 🚫; `blockedBy` carries the
-        // citation.
-        .map((column) => (column.startsWith('🚫') ? '🚫' : column));
+        .slice(-ROLES.length)
+        .map((column) => column.trim());
 
       expect(columns).toEqual(ROLES.map((role) => endpoint.cells[role]));
     });
@@ -914,10 +686,7 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
       }
 
       if (!isAllowed(cell)) {
-        const because = endpoint.blockedBy
-          ? ` — blocked by ${endpoint.blockedBy}`
-          : '';
-        it(`${role} → 403 (§6.1 says "${cell}")${because}`, async () => {
+        it(`${role} → 403 (${cell})`, async () => {
           await expectUniform403(endpoint, role, 'owner');
         });
         continue;
@@ -942,100 +711,12 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
    * directions are asserted for each pair, in the same test file, with the
    * excluded role named in capitals — a swap makes *both* halves fail.
    */
-  describe('Inverted exclusions — DEC-B09 (Assistant) vs SRS §10 (Teacher)', () => {
-    it('the two exclusions name different roles and disjoint endpoint sets', () => {
-      const assistantBlocked = new Set<string>(
-        INVERTED_EXCLUSIONS.assistantBlocked,
-      );
-      const teacherBlocked = new Set<string>(
-        INVERTED_EXCLUSIONS.teacherBlocked,
-      );
-      for (const api of teacherBlocked) {
-        expect(assistantBlocked.has(api)).toBe(false);
-      }
-      // DEC-B09 blocks the Assistant on Reports/Weekly/Performance/Progress
-      // and leaves Payments alone; SRS §10 does exactly the opposite.
-      for (const api of INVERTED_EXCLUSIONS.assistantBlocked) {
-        expect(endpointOf(api).cells.Assistant).toBe('🚫');
-        expect(endpointOf(api).cells.Teacher).not.toBe('🚫');
-      }
-      for (const api of INVERTED_EXCLUSIONS.teacherBlocked) {
-        expect(endpointOf(api).cells.Teacher).toBe('🚫');
-        expect(endpointOf(api).cells.Assistant).not.toBe('🚫');
-      }
-      for (const api of INVERTED_EXCLUSIONS.assistantKeepsAccess) {
-        expect(isAllowed(endpointOf(api).cells.Assistant)).toBe(true);
-      }
-      for (const api of INVERTED_EXCLUSIONS.teacherKeepsAccess) {
-        expect(isAllowed(endpointOf(api).cells.Teacher)).toBe(true);
-      }
-    });
-
-    describe.each(INVERTED_EXCLUSIONS.assistantBlocked.map((api) => [api]))(
-      'DEC-B09 %s',
-      (api: string) => {
-        const endpoint = endpointOf(api);
-
-        it(`refuses the ASSISTANT — and it is the Assistant, not the Teacher, who is excluded here (${DEC_B09})`, async () => {
-          // The caller is side A's *assigned* Assistant — on the
-          // `/memberships/{id}/…` and `/groups/{id}/…` rows, the one staff
-          // member whose group scope would otherwise let them through. What
-          // stops them is the role alone, which is exactly what DEC-B09 says:
-          // the Assistant is not in these endpoints' `@Roles()` at all.
-          await expectUniform403(endpoint, 'Assistant', 'owner');
-        });
-      },
-    );
-
-    describe.each(INVERTED_EXCLUSIONS.teacherKeepsAccess.map((api) => [api]))(
-      'DEC-B09 counterpart %s',
-      (api: string) => {
-        const endpoint = endpointOf(api);
-
-        it('allows the assigned TEACHER of the same group — proving DEC-B09 was not applied to the Teacher by mistake', async () => {
-          await expectSuccess(endpoint, 'Teacher', endpoint.successStatus);
-        });
-      },
-    );
-
-    describe.each(INVERTED_EXCLUSIONS.teacherBlocked.map((api) => [api]))(
-      'SRS §10 %s',
-      (api: string) => {
-        const endpoint = endpointOf(api);
-
-        it(`refuses the TEACHER — and it is the Teacher, not the Assistant, who is excluded from Payments (${SRS_10_TEACHER_PAYMENTS})`, async () => {
-          // Side A's *assigned* Teacher: in scope for the group, refused
-          // purely because Payments is not a Teacher capability.
-          await expectUniform403(endpoint, 'Teacher', 'owner');
-        });
-      },
-    );
-
-    describe.each(INVERTED_EXCLUSIONS.assistantKeepsAccess.map((api) => [api]))(
-      'SRS §10 counterpart %s',
-      (api: string) => {
-        const endpoint = endpointOf(api);
-
-        it('allows the assigned ASSISTANT of the same group — proving SRS §10 was not applied to the Assistant by mistake', async () => {
-          await expectSuccess(endpoint, 'Assistant', endpoint.successStatus);
-        });
-      },
-    );
-  });
-
-  // ─────────────────── coverage bookkeeping & anon ─────────────────────
-
   describe('Suite coverage', () => {
-    it('covers all 49 active endpoints × 5 roles = 245 matrix cells', () => {
-      expect(AUTHORIZATION_MATRIX).toHaveLength(49);
+    it('has one entry per active baseline route', () => {
       const ids = AUTHORIZATION_MATRIX.map((e) => e.api);
-      expect(new Set(ids).size).toBe(49);
-      for (let n = 7; n <= 54; n += 1) {
-        expect(ids).toContain(`API-${String(n).padStart(3, '0')}`);
-      }
-      expect(AUTHORIZATION_MATRIX.length * ROLES.length).toBe(245);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids.length).toBe(24);
     });
-
     it('gives every resource-id route a same-role wrong-scope case, and names the cells that cannot have one', () => {
       const covered: string[] = [];
       const notExpressible: string[] = [];
@@ -1051,27 +732,11 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
       // pair TS §36 asks for: legitimate owner 2xx, same-role wrong-scope 403.
       expect(covered).toEqual([
         'API-012 × Teacher',
-        'API-012 × Assistant',
         'API-012 × Student',
-        'API-015 × Teacher',
-        'API-022 × Assistant',
-        'API-023 × Assistant',
-        'API-024 × Assistant',
         'API-026 × Teacher',
-        'API-026 × Assistant',
-        'API-032 × Teacher',
-        'API-034 × Student',
-        'API-036 × Teacher',
-        'API-038 × Teacher',
-        'API-040 × Teacher',
-        'API-039 × Teacher',
-        'API-039 × Student',
         'API-042 × Teacher',
-        'API-046 × Assistant',
-        'API-047 × Assistant',
-        'API-049 × Admin',
+        'API-049 × Supervisor',
         'API-049 × Teacher',
-        'API-049 × Assistant',
         'API-049 × Student',
         'API-049 × User',
       ]);
@@ -1084,32 +749,19 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
       // no 403 to assert. Row sets are asserted by the per-feature suites.
       expect(notExpressible).toEqual([
         'API-010 × Teacher',
-        'API-010 × Assistant',
         'API-010 × Student',
-        'API-020 × User',
-        'API-021 × Assistant',
         'API-025 × Student',
-        'API-029 × Student',
-        'API-030 × Student',
-        'API-031 × Student',
-        'API-033 × Student',
-        'API-035 × Student',
-        'API-037 × Student',
         'API-041 × Student',
-        'API-045 × Student',
-        'API-048 × Admin',
+        'API-048 × Supervisor',
         'API-048 × Teacher',
-        'API-048 × Assistant',
         'API-048 × Student',
         'API-048 × User',
-        'API-050 × Admin',
+        'API-050 × Supervisor',
         'API-050 × Teacher',
-        'API-050 × Assistant',
         'API-050 × Student',
         'API-050 × User',
-        'API-051 × Admin',
+        'API-051 × Supervisor',
         'API-051 × Teacher',
-        'API-051 × Assistant',
         'API-051 × Student',
         'API-051 × User',
       ]);
@@ -1127,7 +779,7 @@ describe('APIS §6.1 authorization matrix (F-TEST-02 / TS §36)', () => {
         (e) => [`${e.api} ${e.method} ${e.path}`, e] as [string, EndpointAuthz],
       ),
     )('%s → 401 with no Authorization header', async (_label, endpoint) => {
-      const plan = await planFor(endpoint.api, 'Admin', 'owner');
+      const plan = await planFor(endpoint.api, 'Supervisor', 'owner');
       const res = await send(endpoint.method, plan.path, null, plan.body);
       expect(res.status).toBe(HttpStatus.UNAUTHORIZED);
     });

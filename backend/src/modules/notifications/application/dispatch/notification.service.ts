@@ -10,10 +10,6 @@ import {
   type INotificationLogRepository,
 } from '../../domain/notification-log.repository.interface';
 import type { NotificationOutcome } from '../../domain/notification-log.entity';
-import {
-  evaluateMembershipSuppression,
-  type SuppressionReason,
-} from '../../domain/notification-suppression';
 import { buildPushPayload } from '../../domain/push-payload';
 import {
   PUSH_SENDER,
@@ -21,29 +17,11 @@ import {
   type PushSendResult,
 } from '../../domain/push-sender.interface';
 
-/**
- * SA §21's first parameter: the occurrence being notified about. `type` is
- * the SAS §22.2 id, `resourceId` is the ONE identifier BR-46 lets the
- * payload carry, and `recheckMembershipId` names the membership whose
- * §22.3 membership-context conditions must be re-read before sending —
- * supplied by N-01, the event §22.3's rule set is written for.
- */
+type SuppressionReason = 'CATEGORY_MUTED' | 'NO_DEVICE_TOKEN';
 export interface NotificationEvent {
   type: NotificationEventType;
-  /**
-   * The one identifier BR-46 lets the payload carry — and, since ISS #135,
-   * also what goes into `notification_log.subject_id`. The two are the same
-   * value by construction: `resourceId` already names WHAT the notification
-   * is about at every one of the eight call sites (the table in
-   * `NotificationLogEntry.subjectId` classifies all eight), so the log
-   * records the subject the recipient was actually told about rather than a
-   * second, separately-derived one that could drift from it.
-   */
   resourceId: string;
-  recheckMembershipId?: string;
 }
-
-/** SA §21's second parameter: the resolved recipient (SAS §22.1). */
 export interface NotificationRecipient {
   userId: string;
 }
@@ -55,38 +33,6 @@ export interface DispatchResult {
   transportReference: string | null;
 }
 
-/**
- * `NotificationService.dispatch(event, recipient, category)` — the single
- * path all eight SAS §22.2 events take (ADR-009, SAS §3706: "eight event
- * types with differing suppression rules, muting rules and recipients need
- * ONE place to enforce BR-46, BR-60 and BR-61").
- *
- * It walks SA §21's sequence in order, and nothing else does:
- *
- * 1. **Check preferences**, skipping the check entirely for an
- *    account-critical category — `notification_categories.is_mutable =
- *    false` (BR-61, FR-NOTIF-06) makes N-03/N-04/N-08 unsuppressible by
- *    mute, and the decision is read from the DBT-15 row, never from a
- *    hard-coded list. Muted → log `Suppressed`, stop.
- * 2. **Re-check the §22.3 suppression conditions** against a fresh read:
- *    the four membership-context conditions when the event names a
- *    membership to re-check, then "no valid device token exists", which is
- *    universal (UC-15 E1 — no token, skip, log, never block).
- * 3. **Build the payload** — `buildPushPayload`, two fields, frozen (BR-46).
- * 4. **Send**, retrying ONCE on a transient transport failure and NEVER on
- *    an invalid token, which is instead marked `invalidated_at` (SAS §22.5,
- *    UC-15 E2).
- * 5. **Log the outcome** to `notification_log` — `Sent`, `Failed` or
- *    `Suppressed`, always exactly one row (FR-NOTIF-08), carrying the
- *    event's `resourceId` as `subject_id` (ISS #135) so the SA §21 cadence
- *    guard can dedup per (recipient, subject) and not per recipient alone.
- *
- * It never throws (BR-60, ADR-032, AGENTS §8 "notification degradation"):
- * every failure — transport, provider, even the log write — is caught and
- * reported as an outcome, so an FCM outage can never surface on
- * the request that triggered the event. Callers are listeners and scheduler
- * ticks; neither has a caller to propagate to.
- */
 @Injectable()
 export class NotificationService {
   private readonly logger = new Logger(NotificationService.name);
@@ -159,34 +105,6 @@ export class NotificationService {
         'CATEGORY_MUTED',
         now,
       );
-    }
-
-    // 2. Re-check §22.3. The membership-context half applies to the events
-    //    that name a membership; the token half applies to every event.
-    if (event.recheckMembershipId !== undefined) {
-      const membership = await this.context.findMembershipSuppressionContext(
-        event.recheckMembershipId,
-        now,
-      );
-      if (membership === null) {
-        return this.suppress(
-          recipient.userId,
-          category,
-          event.resourceId,
-          'MEMBERSHIP_NOT_ACTIVE',
-          now,
-        );
-      }
-      const reason = evaluateMembershipSuppression(membership);
-      if (reason !== null) {
-        return this.suppress(
-          recipient.userId,
-          category,
-          event.resourceId,
-          reason,
-          now,
-        );
-      }
     }
 
     const tokens = await this.context.findLiveDeviceTokens(recipient.userId);

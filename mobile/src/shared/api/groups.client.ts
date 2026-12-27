@@ -10,17 +10,14 @@ export interface GroupListItemFull {
   name: string;
   gender: 'Male' | 'Female';
   recitation_day: number;
-  enrollment_status: 'Open' | 'Closed';
   lifecycle_state: 'Active' | 'Archived';
   teacher: GroupStaff;
-  assistant: GroupStaff;
 }
 
 export interface GroupListItemLimited {
   id: string;
   name: string;
   recitation_day: number;
-  enrollment_status: 'Open' | 'Closed';
 }
 
 export type GroupListItem = GroupListItemFull | GroupListItemLimited;
@@ -31,14 +28,6 @@ export interface ListGroupsResponse {
 
 export async function listGroups(): Promise<ListGroupsResponse> {
   return apiClient.get<ListGroupsResponse>('/groups');
-}
-
-export async function listAvailableGroups(
-  gender: 'Male' | 'Female',
-): Promise<ListGroupsResponse> {
-  return apiClient.get<ListGroupsResponse>('/groups/available', {
-    params: { gender },
-  });
 }
 
 export interface GroupDetailResponse {
@@ -54,7 +43,6 @@ export interface CreateGroupPayload {
   gender: 'Male' | 'Female';
   recitation_day: number;
   teacher_id: string;
-  assistant_id: string;
 }
 
 export async function createGroup(
@@ -74,23 +62,8 @@ export async function updateGroupName(
   return apiClient.patch<GroupDetailResponse>(`/groups/${id}`, payload);
 }
 
-export interface ToggleEnrollmentPayload {
-  enrollment_status: 'Open' | 'Closed';
-}
-
-export async function toggleEnrollment(
-  id: string,
-  payload: ToggleEnrollmentPayload,
-): Promise<GroupDetailResponse> {
-  return apiClient.patch<GroupDetailResponse>(
-    `/groups/${id}/enrollment`,
-    payload,
-  );
-}
-
 export interface ReassignStaffPayload {
   teacher_id?: string;
-  assistant_id?: string;
 }
 
 export async function reassignStaff(

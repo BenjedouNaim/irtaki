@@ -22,21 +22,10 @@ describe('NotificationService.dispatch (SA §21)', () => {
       findPreference: jest
         .fn()
         .mockResolvedValue({ isMutable: true, muted: false }),
-      findMembershipSuppressionContext: jest.fn().mockResolvedValue({
-        membershipState: 'Active',
-        groupLifecycleState: 'Active',
-        recitationDay: 5,
-        localToday: '2026-09-07',
-        reportExistsToday: false,
-      }),
       findMembershipHolderUserId: jest.fn(),
-      findGroupAssistantUserId: jest.fn(),
-      findJoinRequestApplicants: jest.fn().mockResolvedValue([]),
     };
     log = {
       record: jest.fn().mockResolvedValue(undefined),
-      hasEntrySince: jest.fn().mockResolvedValue(false),
-      hasEntryForSubjectSince: jest.fn().mockResolvedValue(false),
     };
     sender = {
       send: jest
@@ -48,9 +37,9 @@ describe('NotificationService.dispatch (SA §21)', () => {
 
   it('sends and logs Sent, with a two-field payload', async () => {
     const result = await service.dispatch(
-      { type: 'N-05', resourceId: 'join-request-1' },
+      { type: 'N-08', resourceId: 'membership-1' },
       recipient,
-      'N-05',
+      'N-08',
       now,
     );
 
@@ -63,10 +52,10 @@ describe('NotificationService.dispatch (SA §21)', () => {
     expect(Object.keys(payload)).toEqual(['eventType', 'resourceId']);
     expect(log.record).toHaveBeenCalledWith({
       userId: 'user-1',
-      category: 'N-05',
+      category: 'N-08',
       // ISS #135: the row records WHAT it was about, not only WHO it went
       // to — and it is the same identifier the payload carried.
-      subjectId: 'join-request-1',
+      subjectId: 'membership-1',
       outcome: 'Sent',
       transportReference: 'ticket-1',
       dispatchedAt: now,
@@ -77,9 +66,9 @@ describe('NotificationService.dispatch (SA §21)', () => {
     context.findPreference.mockResolvedValue({ isMutable: true, muted: true });
 
     const result = await service.dispatch(
-      { type: 'N-01', resourceId: 'membership-1' },
+      { type: 'N-08', resourceId: 'membership-1' },
       recipient,
-      'N-01',
+      'N-08',
       now,
     );
 
@@ -89,7 +78,7 @@ describe('NotificationService.dispatch (SA §21)', () => {
     expect(log.record).toHaveBeenCalledWith(
       expect.objectContaining({
         outcome: 'Suppressed',
-        category: 'N-01',
+        category: 'N-08',
         subjectId: 'membership-1',
       }),
     );
@@ -100,7 +89,7 @@ describe('NotificationService.dispatch (SA §21)', () => {
     // but even if it did, `is_mutable = false` skips the check entirely.
     context.findPreference.mockResolvedValue({ isMutable: false, muted: true });
 
-    for (const category of ['N-03', 'N-04', 'N-08'] as const) {
+    for (const category of ['N-08'] as const) {
       const result = await service.dispatch(
         { type: category, resourceId: 'resource-1' },
         recipient,
@@ -109,52 +98,16 @@ describe('NotificationService.dispatch (SA §21)', () => {
       );
       expect(result.outcome).toBe('Sent');
     }
-    expect(sender.send).toHaveBeenCalledTimes(3);
-  });
-
-  it('re-checks §22.3 for an event that names a membership', async () => {
-    context.findMembershipSuppressionContext.mockResolvedValue({
-      membershipState: 'Active',
-      groupLifecycleState: 'Archived',
-      recitationDay: 5,
-      localToday: '2026-09-07',
-      reportExistsToday: false,
-    });
-
-    const result = await service.dispatch(
-      {
-        type: 'N-01',
-        resourceId: 'membership-1',
-        recheckMembershipId: 'membership-1',
-      },
-      recipient,
-      'N-01',
-      now,
-    );
-
-    expect(result.outcome).toBe('Suppressed');
-    expect(result.reason).toBe('GROUP_ARCHIVED');
-    expect(sender.send).not.toHaveBeenCalled();
-  });
-
-  it('does not re-check §22.3 for an event that names no membership', async () => {
-    await service.dispatch(
-      { type: 'N-05', resourceId: 'join-request-1' },
-      recipient,
-      'N-05',
-      now,
-    );
-
-    expect(context.findMembershipSuppressionContext).not.toHaveBeenCalled();
+    expect(sender.send).toHaveBeenCalledTimes(1);
   });
 
   it('suppresses when no live device token exists (UC-15 E1)', async () => {
     context.findLiveDeviceTokens.mockResolvedValue([]);
 
     const result = await service.dispatch(
-      { type: 'N-03', resourceId: 'membership-1' },
+      { type: 'N-08', resourceId: 'membership-1' },
       recipient,
-      'N-03',
+      'N-08',
       now,
     );
 
@@ -170,9 +123,9 @@ describe('NotificationService.dispatch (SA §21)', () => {
       detail: 'messaging/invalid-apns-credentials',
     });
     const result = await service.dispatch(
-      { type: 'N-05', resourceId: 'join-request-1' },
+      { type: 'N-08', resourceId: 'membership-1' },
       recipient,
-      'N-05',
+      'N-08',
       now,
     );
     expect(result.outcome).toBe('Failed');
@@ -192,9 +145,9 @@ describe('NotificationService.dispatch (SA §21)', () => {
       });
 
     const result = await service.dispatch(
-      { type: 'N-02', resourceId: 'membership-1' },
+      { type: 'N-08', resourceId: 'membership-1' },
       recipient,
-      'N-02',
+      'N-08',
       now,
     );
 
@@ -209,9 +162,9 @@ describe('NotificationService.dispatch (SA §21)', () => {
     });
 
     const result = await service.dispatch(
-      { type: 'N-02', resourceId: 'membership-1' },
+      { type: 'N-08', resourceId: 'membership-1' },
       recipient,
-      'N-02',
+      'N-08',
       now,
     );
 
@@ -246,9 +199,9 @@ describe('NotificationService.dispatch (SA §21)', () => {
 
     await expect(
       service.dispatch(
-        { type: 'N-03', resourceId: 'membership-1' },
+        { type: 'N-08', resourceId: 'membership-1' },
         recipient,
-        'N-03',
+        'N-08',
         now,
       ),
     ).resolves.toEqual({
@@ -258,7 +211,7 @@ describe('NotificationService.dispatch (SA §21)', () => {
     });
     // FR-NOTIF-08: the outcome is still on record.
     expect(log.record).toHaveBeenCalledWith(
-      expect.objectContaining({ category: 'N-03', outcome: 'Failed' }),
+      expect.objectContaining({ category: 'N-08', outcome: 'Failed' }),
     );
   });
 
@@ -267,9 +220,9 @@ describe('NotificationService.dispatch (SA §21)', () => {
 
     await expect(
       service.dispatch(
-        { type: 'N-03', resourceId: 'membership-1' },
+        { type: 'N-08', resourceId: 'membership-1' },
         recipient,
-        'N-03',
+        'N-08',
         now,
       ),
     ).resolves.toEqual(expect.objectContaining({ outcome: 'Failed' }));
@@ -279,9 +232,9 @@ describe('NotificationService.dispatch (SA §21)', () => {
     context.findPreference.mockResolvedValue(null);
 
     const result = await service.dispatch(
-      { type: 'N-01', resourceId: 'membership-1' },
+      { type: 'N-08', resourceId: 'membership-1' },
       recipient,
-      'N-01',
+      'N-08',
       now,
     );
 

@@ -14,7 +14,7 @@ jest.mock('firebase-admin/messaging', () => ({ getMessaging: jest.fn() }));
 describe('FcmPushSender', () => {
   const send = jest.fn();
   const payload = buildPushPayload({
-    eventType: 'N-01',
+    eventType: 'N-08',
     resourceId: 'membership-1',
   });
   const serviceAccount = {

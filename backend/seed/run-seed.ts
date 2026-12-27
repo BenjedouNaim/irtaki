@@ -80,14 +80,14 @@ async function seed() {
 
     if (!referenceOnly) {
       // 2. Seed Users (DBT-01)
-      console.log('Seeding users (Admin, Teachers, Assistants)...');
+      console.log('Seeding users (Supervisor, Teachers)...');
       const users = [
         {
           id: uuidv7(),
           email: 'admin@irtaki.tn',
           firebase_uid: 'fixture:admin@irtaki.tn',
-          role: 'Admin',
-          full_name: 'System Admin',
+          role: 'Supervisor',
+          full_name: 'System Supervisor',
           gender: 'Male',
           timezone: 'Africa/Tunis',
         },
@@ -109,31 +109,13 @@ async function seed() {
           gender: 'Female',
           timezone: 'Africa/Tunis',
         },
-        {
-          id: uuidv7(),
-          email: 'assistant1@irtaki.tn',
-          firebase_uid: 'fixture:assistant1@irtaki.tn',
-          role: 'Assistant',
-          full_name: 'Assistant One',
-          gender: 'Male',
-          timezone: 'Africa/Tunis',
-        },
-        {
-          id: uuidv7(),
-          email: 'assistant2@irtaki.tn',
-          firebase_uid: 'fixture:assistant2@irtaki.tn',
-          role: 'Assistant',
-          full_name: 'Assistant Two',
-          gender: 'Female',
-          timezone: 'Africa/Tunis',
-        },
       ];
 
       for (const u of users) {
         await dataSource.query(
           `
-          INSERT INTO "users" ("id", "email", "firebase_uid", "role", "full_name", "gender", "timezone")
-          VALUES ($1, $2, $3, $4, $5, $6, $7)
+          INSERT INTO "users" ("id", "email", "firebase_uid", "role", "supervisor_scope", "full_name", "gender", "timezone")
+          VALUES ($1, $2, $3, $4, CASE WHEN $4::varchar='Supervisor' THEN 'Both' END, $5, $6, $7)
           ON CONFLICT ("email") DO NOTHING;
         `,
           [
@@ -147,7 +129,6 @@ async function seed() {
           ],
         );
       }
-
     }
 
     // 3. Seed Surahs (DBT-11)

@@ -1,7 +1,5 @@
 import { ConfigService } from '@nestjs/config';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
-import type { Repository } from 'typeorm';
-import type { AuditEntryTypeOrmEntity } from '../../infrastructure/audit-entry.typeorm-entity';
 import type { IUserRepository } from '../../domain/user.repository.interface';
 import { User } from '../../domain/user.entity';
 import { UserRole } from '../../domain/user-role.enum';
@@ -10,12 +8,10 @@ import { GoogleSignInUseCase } from './google-sign-in.use-case';
 describe('GoogleSignInUseCase', () => {
   const identity = { verify: jest.fn() };
   const users = { findByFirebaseUid: jest.fn(), create: jest.fn() };
-  const audits = { save: jest.fn() };
   const useCase = new GoogleSignInUseCase(
     identity,
     users as unknown as IUserRepository,
     new ConfigService(),
-    audits as unknown as Repository<AuditEntryTypeOrmEntity>,
   );
   beforeEach(() => {
     jest.resetAllMocks();
@@ -33,7 +29,6 @@ describe('GoogleSignInUseCase', () => {
       gender: null,
     });
     expect(result).not.toHaveProperty('firebaseUid');
-    expect(audits.save).toHaveBeenCalled();
   });
   it('preserves the local role and identity on subsequent sign-ins', async () => {
     const user = new User({

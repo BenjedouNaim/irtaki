@@ -1,16 +1,36 @@
 import { apiClient } from './client';
 import type { MemorizationRange } from './onboarding.client';
 export type ActivityKind = 'memorization' | 'recent' | 'rotating';
+export type SessionKind = 'memorization' | 'repetition';
+export const REQUIRED_REPETITIONS = 50;
+
+export interface SessionTiming {
+  started_at: string;
+  ended_at: string;
+  duration_seconds: number;
+}
+
+export interface ActivitySession {
+  completed: boolean;
+  timing: SessionTiming | null;
+}
 export interface RevisionPortion {
   ranges: MemorizationRange[];
   pages: number;
 }
 export interface MemorizationPortion extends MemorizationRange {
   max_end_ayah: number;
+  /** Estimates for consecutive end ayahs starting at from.ayah, supplied for today's editable range. */
+  page_estimates?: number[];
+  hifdh: ActivitySession;
+  repetition: ActivitySession | null;
+  /** Earlier API deployments omit the optional task. */
+  tafsir?: { completed: boolean };
   completed: boolean;
 }
 export interface StudentActivities {
   date: string;
+  timezone: string;
   recitation: boolean;
   memorization: MemorizationPortion | null;
   recent: RevisionPortion & { completed: boolean };
@@ -35,13 +55,43 @@ export interface StudentActivities {
     }[];
   };
 }
+export type DayActivity = Pick<
+  StudentActivities,
+  'date' | 'recitation' | 'memorization' | 'recent' | 'rotating'
+>;
+export type WeeklyCount = { completed: number; expected: number };
+export interface ActivityWeekSummary {
+  counts: Record<ActivityKind, WeeklyCount>;
+  memorized_pages: number;
+  reviewed_pages?: { recent: number; rotating: number };
+}
+export interface ActivityWeek {
+  today: string;
+  timezone: string;
+  week_start: string;
+  week_end: string;
+  week_offset: number;
+  has_previous: boolean;
+  summary?: ActivityWeekSummary;
+  attendance?: boolean | null;
+  days: { date: string; activity: DayActivity | null }[];
+}
+export interface StudentActivityWeek extends ActivityWeek {
+  attendance: boolean | null;
+}
 export interface ActivityChange {
   date: string;
-  activity: ActivityKind;
+  activity: ActivityKind | SessionKind | 'tafsir';
+  timing?: SessionTiming;
+  repetitions?: number;
   completed?: boolean;
   end_ayah?: number;
 }
 export const getStudentActivities = () =>
   apiClient.get<StudentActivities>('/me/activities');
+export const getStudentActivityWeek = (offset: number) =>
+  apiClient.get<StudentActivityWeek>('/me/activities/history', {
+    params: { week_offset: offset },
+  });
 export const updateStudentActivity = (change: ActivityChange) =>
   apiClient.patch<StudentActivities>('/me/activities', change);

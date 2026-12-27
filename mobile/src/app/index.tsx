@@ -1,4 +1,5 @@
 import React from 'react';
+import { StartupSplash } from '@/shared/components/StartupSplash';
 import { RootNavigator } from '@/navigation/RootNavigator';
 
 /**
@@ -8,5 +9,11 @@ import { RootNavigator } from '@/navigation/RootNavigator';
  * way (`navigation/roleHome.ts`).
  */
 export default function Index() {
-  return <RootNavigator />;
+  // Keep the startup frame behind the initial role redirect.
+  return (
+    <>
+      <StartupSplash />
+      <RootNavigator />
+    </>
+  );
 }

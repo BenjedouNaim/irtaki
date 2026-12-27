@@ -2,7 +2,6 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import {
   IsEnum,
-  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -11,10 +10,7 @@ import {
   Max,
   validateSync,
 } from 'class-validator';
-import {
-  DEFAULT_AUTH_RATE_LIMIT,
-  DEFAULT_JOIN_REQUEST_RATE_LIMIT,
-} from './rate-limit.config';
+import { DEFAULT_AUTH_RATE_LIMIT } from './rate-limit.config';
 
 export enum Environment {
   Development = 'development',
@@ -74,67 +70,11 @@ export class EnvironmentVariables {
   @IsOptional()
   CENTER_TIMEZONE: string = 'Africa/Tunis';
 
-  @IsIn(['true', 'false'])
-  @IsOptional()
-  HEALTHCHECKS_ENABLED: string = 'true';
-
-  /**
-   * One ping URL per scheduled job, required in production while monitoring
-   * is enabled. HEALTHCHECKS_ENABLED=false disables monitoring, not the jobs.
-   * Outside production, an unset URL skips that job's ping with a warning.
-   */
-  @IsString()
-  @IsOptional()
-  HEALTHCHECKS_PING_URL_WEEKLY_REPORT_FINALIZATION?: string;
-
-  @IsString()
-  @IsOptional()
-  HEALTHCHECKS_PING_URL_DAILY_REMINDER_EVALUATION?: string;
-
-  @IsString()
-  @IsOptional()
-  HEALTHCHECKS_PING_URL_AT_RISK_EVALUATION?: string;
-
-  @IsString()
-  @IsOptional()
-  HEALTHCHECKS_PING_URL_PAYMENT_DUE_SOON_EVALUATION?: string;
-
-  @IsString()
-  @IsOptional()
-  HEALTHCHECKS_PING_URL_COVERAGE_RECONCILIATION?: string;
-
-  /**
-   * Rate limiting (APIS §9.8, NFR-22). SAS §3201 records the numeric
-   * target as undefined, so `rate-limit.config.ts` ships conservative
-   * defaults and these keys let an environment tune them without a code
-   * change (TS §32). Both count requests per 60-second window.
-   */
   @IsNumber()
   @Min(1)
   @IsOptional()
   RATE_LIMIT_AUTH_PER_MINUTE: number = DEFAULT_AUTH_RATE_LIMIT;
-
-  @IsNumber()
-  @Min(1)
-  @IsOptional()
-  RATE_LIMIT_JOIN_REQUESTS_PER_MINUTE: number = DEFAULT_JOIN_REQUEST_RATE_LIMIT;
 }
-
-/**
- * TS §31's dead-man's-switch list, verbatim: "every scheduled job
- * (`WeeklyReportFinalizationJob`, `CoverageReconciliationJob`,
- * `DailyReminderEvaluationJob`, `AtRiskEvaluationJob`,
- * `PaymentDueSoonEvaluationJob`) pings on success; a missed ping alerts".
- * Five jobs, five `HEALTHCHECKS_PING_URL_*` variables — the list production
- * boot validates against when monitoring is enabled.
- */
-export const HEALTHCHECKS_PING_URL_KEYS = [
-  'HEALTHCHECKS_PING_URL_WEEKLY_REPORT_FINALIZATION',
-  'HEALTHCHECKS_PING_URL_DAILY_REMINDER_EVALUATION',
-  'HEALTHCHECKS_PING_URL_AT_RISK_EVALUATION',
-  'HEALTHCHECKS_PING_URL_PAYMENT_DUE_SOON_EVALUATION',
-  'HEALTHCHECKS_PING_URL_COVERAGE_RECONCILIATION',
-] as const;
 
 /**
  * Validates environment configuration at boot time (TS §32).
@@ -200,17 +140,6 @@ export function validate(
     if (!validatedConfig.DATABASE_URL && !validatedConfig.DB_HOST) {
       missingProdKeys.push('DATABASE_URL or DB_HOST');
     }
-    // Require monitoring for every job unless this deployment explicitly opts out.
-    if (validatedConfig.HEALTHCHECKS_ENABLED !== 'false') {
-      for (const key of HEALTHCHECKS_PING_URL_KEYS) {
-        if (!validatedConfig[key]) {
-          missingProdKeys.push(
-            `${key} (dead-man's-switch for the matching scheduled job, TS §31/§32)`,
-          );
-        }
-      }
-    }
-
     if (missingProdKeys.length > 0) {
       throw new Error(
         `\n[ConfigModule] Production environment validation failed. Missing required production keys:\n${missingProdKeys.map((k) => ` - ${k}`).join('\n')}\n`,

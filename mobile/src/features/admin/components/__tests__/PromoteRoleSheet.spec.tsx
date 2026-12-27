@@ -12,6 +12,9 @@ describe('PromoteRoleSheet (Figma 52:1193)', () => {
   ) {
     const props = {
       visible: true,
+      canGrantSupervisor: true,
+      scope: null,
+      onSelectScope: jest.fn(),
       userName: 'منير الغربي',
       selectedRole: null,
       onSelectRole: jest.fn(),
@@ -25,10 +28,10 @@ describe('PromoteRoleSheet (Figma 52:1193)', () => {
   it('offers exactly the two roles BR-R03 allows, Teacher first in reading order', () => {
     expect(PROMOTABLE_ROLE_OPTIONS.map((o) => o.role)).toEqual([
       'Teacher',
-      'Assistant',
+      'Supervisor',
     ]);
     expect(promotableRoleLabel('Teacher')).toBe('معلّم');
-    expect(promotableRoleLabel('Assistant')).toBe('مساعد');
+    expect(promotableRoleLabel('Supervisor')).toBe('مشرف');
   });
 
   it('titles the sheet with the user name and states the one-way rule', () => {
@@ -37,9 +40,7 @@ describe('PromoteRoleSheet (Figma 52:1193)', () => {
     expect(getByTestId('promote-role-sheet-title')).toHaveTextContent(
       'ترقية منير الغربي',
     );
-    expect(
-      getByText('اختر الدور. الترقية باتجاه واحد في هذه النسخة — لا تنزيل.'),
-    ).toBeTruthy();
+    expect(getByText('اختر الدور الذي تريد منحه لهذا المستخدم.')).toBeTruthy();
   });
 
   it('starts with nothing selected and the CTA disabled', () => {
@@ -58,12 +59,14 @@ describe('PromoteRoleSheet (Figma 52:1193)', () => {
   it('reports the picked role and marks it selected for assistive tech', () => {
     const { getByTestId, props, rerender } = renderSheet();
 
-    fireEvent.press(getByTestId('promote-role-sheet-option-Assistant'));
-    expect(props.onSelectRole).toHaveBeenCalledWith('Assistant');
+    fireEvent.press(getByTestId('promote-role-sheet-option-Supervisor'));
+    expect(props.onSelectRole).toHaveBeenCalledWith('Supervisor');
 
-    rerender(<PromoteRoleSheet {...props} selectedRole="Assistant" />);
+    rerender(
+      <PromoteRoleSheet {...props} selectedRole="Supervisor" scope="Male" />,
+    );
     expect(
-      getByTestId('promote-role-sheet-option-Assistant').props
+      getByTestId('promote-role-sheet-option-Supervisor').props
         .accessibilityState.selected,
     ).toBe(true);
     expect(

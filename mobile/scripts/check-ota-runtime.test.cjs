@@ -10,7 +10,7 @@ test('JS-only updates keep the installed native runtime', () => {
   assert.doesNotThrow(() => check(['mobile/src/app/index.tsx', 'mobile/assets/images/required-update.webp']));
 });
 test('new native dependencies cannot publish under an existing version', () => {
-  for (const file of ['mobile/package-lock.json', 'mobile/app.config.js', 'mobile/firebase.json', 'mobile/plugins/test.js', 'mobile/modules/example.js', 'mobile/certs/xprem.pem']) {
+  for (const file of ['mobile/package-lock.json', 'mobile/app.config.js', 'mobile/firebase.json', 'mobile/plugins/test.js', 'mobile/modules/example.js', 'mobile/certs/xprem.pem', 'mobile/assets/images/adaptive-icon.png']) {
     assert.throws(() => check([file]), /Increase expo.version/);
   }
 });

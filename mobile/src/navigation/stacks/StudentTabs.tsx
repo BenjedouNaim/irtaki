@@ -1,18 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { TabBar, type TabBarItem } from '@/shared/components/TabBar';
+import { TabBar } from '@/shared/components/TabBar';
 import { TopBar } from '@/shared/components/TopBar';
 import { HomeHeader } from '@/features/dashboard/components/HomeHeader';
 import { StudentActivitiesHome } from '@/features/studentActivities/StudentActivitiesHome';
 import { StudentProgress } from '@/features/studentActivities/StudentProgress';
+import { StudentHistoryScreen } from '@/features/studentActivities/student-history-screen';
 import { PaymentComingSoonScreen } from '@/features/payments/screens/PaymentComingSoonScreen';
-export type StudentTab = 'home' | 'progress' | 'payment';
-const ITEMS: TabBarItem[] = [
-  { key: 'home', label: 'الرئيسية', icon: 'home' },
-  { key: 'progress', label: 'التقدّم', icon: 'chart' },
-  { key: 'payment', label: 'الدفع', icon: 'wallet' },
-];
+export type StudentTab = 'home' | 'history' | 'progress' | 'payment';
 export function StudentTabs({
   notificationTab,
 }: { notificationTab?: string } = {}) {
@@ -46,6 +42,8 @@ export function StudentTabs({
         </ScrollView>
       ) : tab === 'payment' ? (
         <PaymentComingSoonScreen />
+      ) : tab === 'history' ? (
+        <StudentHistoryScreen />
       ) : (
         <View className="flex-1" testID="student-progress">
           <TopBar title="التقدّم" back={false} />
@@ -62,10 +60,15 @@ export function StudentTabs({
         </View>
       )}
       <TabBar
-        items={ITEMS}
+        role="student"
         activeKey={tab}
         onSelect={(key) => {
-          if (key === 'home' || key === 'progress' || key === 'payment')
+          if (
+            key === 'home' ||
+            key === 'history' ||
+            key === 'progress' ||
+            key === 'payment'
+          )
             setTab(key);
         }}
         bottomInset={0}

@@ -416,7 +416,7 @@ describe('Error-envelope leakage (F-TEST-03, APIS §9.5 / SA §24 / TS §36)', (
     it('403 — role denied (RolesGuard)', async () => {
       const caller = await actor(UserRole.User);
       const response = await request(app.getHttpServer())
-        .get('/api/v1/audit')
+        .get('/api/v1/users')
         .set('Authorization', `Bearer ${caller.accessToken}`)
         .expect(HttpStatus.FORBIDDEN);
       expectNoInternalLeakage(response);
@@ -468,7 +468,7 @@ describe('Error-envelope leakage (F-TEST-03, APIS §9.5 / SA §24 / TS §36)', (
     it('422 — field validation', async () => {
       const caller = await actor(UserRole.Student);
       const response = await request(app.getHttpServer())
-        .post('/api/v1/daily-reports')
+        .patch('/api/v1/me/activities')
         .set('Authorization', `Bearer ${caller.accessToken}`)
         .send({ type: 'NotAType' })
         .expect(HttpStatus.UNPROCESSABLE_ENTITY);

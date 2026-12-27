@@ -60,11 +60,11 @@ describe('GET /quran/hizb-boundaries (F-PRG-05 / API-044 Integration)', () => {
   ): Promise<{ accessToken: string; userId: string }> {
     const email = `${role.toLowerCase()}-${uuidv7()}${testEmailDomain}`;
 
-    // If role is Admin, respect DB-UQ-08 (single admin system-wide)
-    if (role === UserRole.Admin) {
+    // If role is Supervisor, respect DB-UQ-08 (single admin system-wide)
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -204,9 +204,8 @@ describe('GET /quran/hizb-boundaries (F-PRG-05 / API-044 Integration)', () => {
   it.each([
     UserRole.User,
     UserRole.Student,
-    UserRole.Assistant,
     UserRole.Teacher,
-    UserRole.Admin,
+    UserRole.Supervisor,
   ])('permits access to %s role', async (role) => {
     const actor = await registerAndLogin(role);
 

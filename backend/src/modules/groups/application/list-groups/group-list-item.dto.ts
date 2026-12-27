@@ -8,17 +8,14 @@ export interface GroupListItemDto {
   name: string;
   gender: string;
   recitation_day: number;
-  enrollment_status: string;
   lifecycle_state: string;
   teacher: GroupStaffDto;
-  assistant: GroupStaffDto;
 }
 
 export interface GroupListItemLimitedDto {
   id: string;
   name: string;
   recitation_day: number;
-  enrollment_status: string;
 }
 
 export type GroupListItem = GroupListItemDto | GroupListItemLimitedDto;

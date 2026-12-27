@@ -115,7 +115,7 @@ export async function purgeNotificationLog(
  *
  * SAS §21 audits login, so every suite that logs anyone in appends rows
  * that no suite's own `WHERE email LIKE` cleanup can reach — the seeded
- * Admin is not one of its fixtures. They accumulate across runs until
+ * Supervisor is not one of its fixtures. They accumulate across runs until
  * API-054's "walk to the last page" test can no longer reach the end of
  * the log within its page budget, and the gate starts depending on how
  * many times the database has been used rather than on the code.

@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/shared/auth';
 import React from 'react';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -23,7 +24,7 @@ function renderAction(
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Infinity },
-      mutations: { retry: false },
+      mutations: { retry: false, gcTime: Infinity },
     },
   });
   const props = { user: promotableUser, ...overrides };
@@ -38,27 +39,36 @@ function renderAction(
 /** Row action → sheet → role → CTA → confirm dialog. */
 function openConfirm(
   utils: ReturnType<typeof renderAction>,
-  role: 'Teacher' | 'Assistant' = 'Assistant',
+  role: 'Teacher' | 'Supervisor' = 'Supervisor',
 ) {
   fireEvent.press(utils.getByTestId('promote-user-button'));
   fireEvent.press(utils.getByTestId(`promote-user-sheet-option-${role}`));
+  if (role === 'Supervisor')
+    fireEvent.press(utils.getByTestId('promote-user-sheet-scope-Female'));
   fireEvent.press(utils.getByTestId('promote-user-sheet-continue'));
 }
 
 describe('PromoteUserAction (F-ADM-01, Figma 42:501 + 52:1193)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useAuthStore.setState({ role: 'Supervisor', supervisorScope: 'Both' });
   });
 
   describe('BR-R03 availability', () => {
-    it.each(['Teacher', 'Assistant', 'Student', 'Admin'])(
-      'renders nothing for a %s row — promotion could not succeed there',
+    it.each(['Teacher', 'Supervisor', 'Student'])(
+      'limits a %s row to the compatible additional role',
       (role) => {
         expect(canPromoteUser({ role })).toBe(false);
-        const { queryByTestId } = renderAction({
+        const { queryByTestId, getByTestId } = renderAction({
           user: { ...promotableUser, role },
         });
-        expect(queryByTestId('promote-user-button')).toBeNull();
+        fireEvent.press(getByTestId('promote-user-button'));
+        expect(
+          Boolean(queryByTestId('promote-user-sheet-option-Teacher')),
+        ).toBe(role === 'Supervisor');
+        expect(
+          Boolean(queryByTestId('promote-user-sheet-option-Supervisor')),
+        ).toBe(role !== 'Supervisor');
       },
     );
 
@@ -82,22 +92,48 @@ describe('PromoteUserAction (F-ADM-01, Figma 42:501 + 52:1193)', () => {
     });
   });
 
+  it.each(['Male', 'Female'] as const)(
+    'hides supervisor grants for %s',
+    (supervisorScope) => {
+      useAuthStore.setState({ supervisorScope });
+      const utils = renderAction();
+      fireEvent.press(utils.getByTestId('promote-user-button'));
+      expect(
+        utils.queryByTestId('promote-user-sheet-option-Supervisor'),
+      ).toBeNull();
+      expect(
+        utils.getByTestId('promote-user-sheet-option-Teacher'),
+      ).toBeTruthy();
+    },
+  );
+
+  it('requires an explicit scope before confirmation', () => {
+    const utils = renderAction();
+    fireEvent.press(utils.getByTestId('promote-user-button'));
+    fireEvent.press(utils.getByTestId('promote-user-sheet-option-Supervisor'));
+    expect(utils.getByTestId('promote-user-sheet-continue')).toBeDisabled();
+    for (const value of ['Male', 'Female', 'Both'])
+      expect(
+        utils.getByTestId('promote-user-sheet-scope-' + value),
+      ).toBeTruthy();
+    fireEvent.press(utils.getByTestId('promote-user-sheet-scope-Both'));
+    expect(utils.getByTestId('promote-user-sheet-continue')).toBeEnabled();
+  });
+
   describe('Confirmation before the write (UF §25)', () => {
     it('asks for confirmation naming the user and the chosen role', () => {
       const utils = renderAction();
-      openConfirm(utils, 'Assistant');
+      openConfirm(utils, 'Supervisor');
 
       expect(utils.getByTestId('promote-user-confirm-title')).toHaveTextContent(
-        'ترقية منير الغربي إلى مساعد؟',
+        'ترقية منير الغربي إلى مشرف؟',
       );
       expect(
         utils.getByTestId('promote-user-confirm-message'),
-      ).toHaveTextContent(
-        'يصبح مؤهلًا للإسناد إلى مجموعة فورًا. لا يوجد خيار تنزيل في هذه النسخة.',
-      );
+      ).toHaveTextContent(/نطاق الإشراف: إناث/);
       expect(
         utils.getByTestId('promote-user-confirm-confirm-button'),
-      ).toHaveTextContent('ترقية إلى مساعد');
+      ).toHaveTextContent('ترقية إلى مشرف');
       expect(usersApi.promoteUserRole).not.toHaveBeenCalled();
     });
 
@@ -113,7 +149,7 @@ describe('PromoteUserAction (F-ADM-01, Figma 42:501 + 52:1193)', () => {
   describe('Promotion', () => {
     it.each([
       ['Teacher' as const, 'معلّم'],
-      ['Assistant' as const, 'مساعد'],
+      ['Supervisor' as const, 'مشرف'],
     ])('promotes to %s and reports the updated user', async (role, label) => {
       const updated = { ...promotableUser, role };
       jest
@@ -129,7 +165,11 @@ describe('PromoteUserAction (F-ADM-01, Figma 42:501 + 52:1193)', () => {
       fireEvent.press(utils.getByTestId('promote-user-confirm-confirm-button'));
 
       await waitFor(() =>
-        expect(usersApi.promoteUserRole).toHaveBeenCalledWith('user-1', role),
+        expect(usersApi.promoteUserRole).toHaveBeenCalledWith(
+          'user-1',
+          role,
+          ...(role === 'Supervisor' ? ['Female'] : []),
+        ),
       );
       await waitFor(() => expect(onPromoted).toHaveBeenCalledWith(updated));
     });

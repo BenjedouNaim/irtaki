@@ -27,7 +27,7 @@ describe('OwnDeviceScopeGuard (API-049 own scope, SA §14 / TS §15.2)', () => {
     guard = new OwnDeviceScopeGuard(scope);
   });
 
-  it.each(['Student', 'Teacher', 'Assistant', 'Admin', 'User'])(
+  it.each(['Student', 'Teacher', 'Supervisor', 'User'])(
     'passes the owning %s after one scope lookup (API-048/049 are Any/Own)',
     async (role) => {
       scope.isOwnedByCaller.mockResolvedValue(true);
@@ -60,7 +60,7 @@ describe('OwnDeviceScopeGuard (API-049 own scope, SA §14 / TS §15.2)', () => {
       guard.canActivate(
         contextFor(
           { id: '0191e6d2-2a5c-7b3e-9c1f-ffffffffffff' },
-          { id: 'user-1', role: 'Admin' },
+          { id: 'user-1', role: 'Supervisor' },
         ),
       ),
     ).rejects.toMatchObject({

@@ -61,7 +61,7 @@ describe('RolesGuard', () => {
   it('should allow access when caller role is included in requiredRoles', () => {
     jest
       .spyOn(reflector, 'getAllAndOverride')
-      .mockReturnValue([UserRole.Admin, UserRole.Teacher]);
+      .mockReturnValue([UserRole.Supervisor, UserRole.Teacher]);
 
     const context = createMockContext({
       id: 'teacher-123',
@@ -75,7 +75,7 @@ describe('RolesGuard', () => {
   it('should throw ForbiddenException when caller role is not in requiredRoles', () => {
     jest
       .spyOn(reflector, 'getAllAndOverride')
-      .mockReturnValue([UserRole.Admin, UserRole.Teacher]);
+      .mockReturnValue([UserRole.Supervisor, UserRole.Teacher]);
 
     const context = createMockContext({
       id: 'student-123',
@@ -89,7 +89,7 @@ describe('RolesGuard', () => {
   it('should throw ForbiddenException when request has no user', () => {
     jest
       .spyOn(reflector, 'getAllAndOverride')
-      .mockReturnValue([UserRole.Admin]);
+      .mockReturnValue([UserRole.Supervisor]);
 
     const context = createMockContext(undefined);
 
@@ -99,7 +99,7 @@ describe('RolesGuard', () => {
   it('should throw ForbiddenException when user has no role property', () => {
     jest
       .spyOn(reflector, 'getAllAndOverride')
-      .mockReturnValue([UserRole.Admin]);
+      .mockReturnValue([UserRole.Supervisor]);
 
     const context = createMockContext({
       id: 'user-123',

@@ -1,3 +1,4 @@
+import type { SupervisorScope } from '../../../identity/domain/user-role.enum';
 import { Inject, Injectable } from '@nestjs/common';
 import { UserRole } from '../../../identity/domain/user-role.enum';
 import {
@@ -21,17 +22,17 @@ export class ListGroupsUseCase {
   async execute(
     userId: string,
     role: UserRole,
+    scope?: SupervisorScope,
   ): Promise<ListGroupsResponseDto> {
     switch (role) {
-      case UserRole.Admin: {
-        const rows = await this.groupRepository.findAllForList();
+      case UserRole.Supervisor: {
+        const rows = await this.groupRepository.findAllForList(scope);
         return {
           data: rows.map((r) => this.mapToFullDto(r)),
         };
       }
 
-      case UserRole.Teacher:
-      case UserRole.Assistant: {
+      case UserRole.Teacher: {
         const rows = await this.groupRepository.findByStaffIdForList(userId);
         return {
           data: rows.map((r) => this.mapToFullDto(r)),
@@ -61,15 +62,10 @@ export class ListGroupsUseCase {
       name: row.name,
       gender: row.gender,
       recitation_day: row.recitation_day,
-      enrollment_status: row.enrollment_status,
       lifecycle_state: row.lifecycle_state,
       teacher: {
         id: row.teacher.id,
         full_name: row.teacher.full_name,
-      },
-      assistant: {
-        id: row.assistant.id,
-        full_name: row.assistant.full_name,
       },
     };
   }
@@ -79,7 +75,6 @@ export class ListGroupsUseCase {
       id: row.id,
       name: row.name,
       recitation_day: row.recitation_day,
-      enrollment_status: row.enrollment_status,
     };
   }
 }

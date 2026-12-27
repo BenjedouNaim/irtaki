@@ -1,20 +1,49 @@
-import { Body, Controller, Get, Patch, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  DefaultValuePipe,
+  Get,
+  ParseIntPipe,
+  Patch,
+  Query,
+  Req,
+} from '@nestjs/common';
 import {
   IsBoolean,
   IsIn,
+  IsISO8601,
+  IsObject,
+  ValidateNested,
   IsInt,
   ValidateIf,
   Matches,
   Min,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+import { REQUIRED_REPETITIONS } from '../domain/session-timing';
 import { Request } from 'express';
 import { Roles } from '../../../shared';
 import { UserRole } from '../../identity/domain/user-role.enum';
-import { StudentActivitiesUseCase } from '../application/student-activities.use-case';
+import {
+  STUDENT_ACTIVITY_KINDS,
+  StudentActivitiesUseCase,
+  type ActivityChange,
+} from '../application/student-activities.use-case';
+class SessionTimingDto {
+  @IsISO8601({ strict: true })
+  started_at!: string;
+
+  @IsISO8601({ strict: true })
+  ended_at!: string;
+
+  @IsInt()
+  @Min(0)
+  duration_seconds!: number;
+}
+
 class ActivityChangeDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/) date!: string;
-  @IsIn(['memorization', 'recent', 'rotating']) activity!:
-    'memorization' | 'recent' | 'rotating';
+  @IsIn(STUDENT_ACTIVITY_KINDS) activity!: ActivityChange['activity'];
   @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   completed?: boolean;
@@ -22,6 +51,16 @@ class ActivityChangeDto {
   @IsInt()
   @Min(1)
   end_ayah?: number;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => SessionTimingDto)
+  timing?: SessionTimingDto;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn([REQUIRED_REPETITIONS])
+  repetitions?: number;
 }
 interface AuthRequest extends Request {
   user: { id: string };
@@ -32,6 +71,12 @@ export class StudentActivitiesController {
   constructor(private readonly activities: StudentActivitiesUseCase) {}
   @Get() get(@Req() req: AuthRequest) {
     return this.activities.execute(req.user.id);
+  }
+  @Get('history') history(
+    @Req() req: AuthRequest,
+    @Query('week_offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
+  ) {
+    return this.activities.history(req.user.id, offset);
   }
   @Patch() change(@Req() req: AuthRequest, @Body() dto: ActivityChangeDto) {
     return this.activities.execute(req.user.id, dto);

@@ -53,10 +53,10 @@ describe('GET /groups/:id (API-012 Integration)', () => {
   async function cleanDatabase() {
     await purgeNotificationLog(dataSource);
     await dataSource.query(
-      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com'))",
+      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com'))",
     );
     await dataSource.query(
-      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com')",
+      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com')",
     );
     await dataSource.query(
       "DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@test-detail.com')",
@@ -72,10 +72,10 @@ describe('GET /groups/:id (API-012 Integration)', () => {
     fullName: string | null = null,
     gender: 'Male' | 'Female' | null = null,
   ): Promise<{ accessToken: string; userId: string; userEmail: string }> {
-    if (role === UserRole.Admin) {
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -124,14 +124,13 @@ describe('GET /groups/:id (API-012 Integration)', () => {
     enrollmentStatus?: 'Open' | 'Closed';
     lifecycleState?: 'Active' | 'Archived';
     teacherId: string;
-    assistantId: string;
     createdBy: string;
     createdAt?: Date;
   }): Promise<string> {
     const groupId = params.id ?? uuidv7();
     await dataSource.query(
-      `INSERT INTO groups (id, name, gender, recitation_day, enrollment_status, lifecycle_state, teacher_id, assistant_id, created_by, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      `INSERT INTO groups (id, name, gender, recitation_day, enrollment_status, lifecycle_state, teacher_id,  created_by, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         groupId,
         params.name,
@@ -140,7 +139,6 @@ describe('GET /groups/:id (API-012 Integration)', () => {
         params.enrollmentStatus ?? 'Open',
         params.lifecycleState ?? 'Active',
         params.teacherId,
-        params.assistantId,
         params.createdBy,
         params.createdAt ?? new Date(),
         new Date(),
@@ -181,23 +179,17 @@ describe('GET /groups/:id (API-012 Integration)', () => {
     });
   });
 
-  // 2 & 3. Admin scope
-  describe('Admin scope', () => {
+  // 2 & 3. Supervisor scope
+  describe('Supervisor scope', () => {
     it('returns 200 with full shape for any group', async () => {
       const admin = await registerAndLogin(
         'admin-detail@test-detail.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-detail-1@test-detail.com',
         UserRole.Teacher,
         'الشيخ منصور',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-detail-1@test-detail.com',
-        UserRole.Assistant,
-        'الأستاذ سامي',
         'Male',
       );
 
@@ -206,7 +198,6 @@ describe('GET /groups/:id (API-012 Integration)', () => {
         gender: 'Male',
         recitationDay: 4,
         teacherId: teacher.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -221,22 +212,17 @@ describe('GET /groups/:id (API-012 Integration)', () => {
       expect(body.data.name).toBe('حلقة قالون - تفصيل أدمين');
       expect(body.data.gender).toBe('Male');
       expect(body.data.recitation_day).toBe(4);
-      expect(body.data.enrollment_status).toBe('Open');
       expect(body.data.lifecycle_state).toBe('Active');
       expect(body.data.teacher).toEqual({
         id: teacher.userId,
         full_name: 'الشيخ منصور',
-      });
-      expect(body.data.assistant).toEqual({
-        id: assistant.userId,
-        full_name: 'الأستاذ سامي',
       });
     });
 
     it('returns 403 Forbidden for nonexistent group id (NFR-20)', async () => {
       const admin = await registerAndLogin(
         'admin-detail@test-detail.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const nonexistentId = uuidv7();
 
@@ -255,18 +241,12 @@ describe('GET /groups/:id (API-012 Integration)', () => {
     it('returns 200 with full shape for assigned group', async () => {
       const admin = await registerAndLogin(
         'admin-detail@test-detail.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-detail-2@test-detail.com',
         UserRole.Teacher,
         'الشيخ خالد',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-detail-2@test-detail.com',
-        UserRole.Assistant,
-        'الأستاذ عمر',
         'Male',
       );
 
@@ -275,7 +255,6 @@ describe('GET /groups/:id (API-012 Integration)', () => {
         gender: 'Male',
         recitationDay: 2,
         teacherId: teacher.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -287,13 +266,12 @@ describe('GET /groups/:id (API-012 Integration)', () => {
       const body = res.body as { data: GroupListItemDto };
       expect(body.data.id).toBe(groupId);
       expect(body.data.teacher.id).toBe(teacher.userId);
-      expect(body.data.assistant.id).toBe(assistant.userId);
     });
 
     it('returns 403 Forbidden for unassigned group (IDOR)', async () => {
       const admin = await registerAndLogin(
         'admin-detail@test-detail.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher1 = await registerAndLogin(
         'teacher-detail-3@test-detail.com',
@@ -307,19 +285,12 @@ describe('GET /groups/:id (API-012 Integration)', () => {
         'الشيخ بلال',
         'Male',
       );
-      const assistant = await registerAndLogin(
-        'assistant-detail-3@test-detail.com',
-        UserRole.Assistant,
-        'الأستاذ حمزة',
-        'Male',
-      );
 
       const groupTeacher2 = await seedGroup({
         name: 'حلقة قالون - المعلم بلال',
         gender: 'Male',
         recitationDay: 1,
         teacherId: teacher2.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -331,102 +302,18 @@ describe('GET /groups/:id (API-012 Integration)', () => {
   });
 
   // 6 & 7. Assistant scope
-  describe('Assistant scope', () => {
-    it('returns 200 with full shape for assigned group', async () => {
-      const admin = await registerAndLogin(
-        'admin-detail@test-detail.com',
-        UserRole.Admin,
-      );
-      const teacher = await registerAndLogin(
-        'teacher-detail-5@test-detail.com',
-        UserRole.Teacher,
-        'الشيخ صالح',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-detail-4@test-detail.com',
-        UserRole.Assistant,
-        'الأستاذ وليد',
-        'Male',
-      );
-
-      const groupId = await seedGroup({
-        name: 'حلقة قالون - المساعد وليد',
-        gender: 'Male',
-        recitationDay: 5,
-        teacherId: teacher.userId,
-        assistantId: assistant.userId,
-        createdBy: admin.userId,
-      });
-
-      const res = await request(app.getHttpServer())
-        .get(`/api/v1/groups/${groupId}`)
-        .set('Authorization', `Bearer ${assistant.accessToken}`)
-        .expect(HttpStatus.OK);
-
-      const body = res.body as { data: GroupListItemDto };
-      expect(body.data.id).toBe(groupId);
-      expect(body.data.teacher.id).toBe(teacher.userId);
-      expect(body.data.assistant.id).toBe(assistant.userId);
-    });
-
-    it('returns 403 Forbidden for unassigned group (IDOR)', async () => {
-      const admin = await registerAndLogin(
-        'admin-detail@test-detail.com',
-        UserRole.Admin,
-      );
-      const teacher = await registerAndLogin(
-        'teacher-detail-6@test-detail.com',
-        UserRole.Teacher,
-        'الشيخ راشد',
-        'Male',
-      );
-      const assistant1 = await registerAndLogin(
-        'assistant-detail-5@test-detail.com',
-        UserRole.Assistant,
-        'الأستاذ زياد',
-        'Male',
-      );
-      const assistant2 = await registerAndLogin(
-        'assistant-detail-6@test-detail.com',
-        UserRole.Assistant,
-        'الأستاذ مروان',
-        'Male',
-      );
-
-      const groupAssignedToAssistant2 = await seedGroup({
-        name: 'حلقة قالون - المساعد مروان',
-        gender: 'Male',
-        recitationDay: 3,
-        teacherId: teacher.userId,
-        assistantId: assistant2.userId,
-        createdBy: admin.userId,
-      });
-
-      await request(app.getHttpServer())
-        .get(`/api/v1/groups/${groupAssignedToAssistant2}`)
-        .set('Authorization', `Bearer ${assistant1.accessToken}`)
-        .expect(HttpStatus.FORBIDDEN);
-    });
-  });
 
   // 8, 9, 10. Student scope
   describe('Student scope', () => {
     it('returns 200 with limited shape for own active group (no staff, gender, or lifecycle)', async () => {
       const admin = await registerAndLogin(
         'admin-detail@test-detail.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-detail-7@test-detail.com',
         UserRole.Teacher,
         'الشيخ يونس',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-detail-7@test-detail.com',
-        UserRole.Assistant,
-        'الأستاذ كريم',
         'Male',
       );
       const student = await registerAndLogin(
@@ -441,7 +328,6 @@ describe('GET /groups/:id (API-012 Integration)', () => {
         gender: 'Male',
         recitationDay: 6,
         teacherId: teacher.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -461,7 +347,6 @@ describe('GET /groups/:id (API-012 Integration)', () => {
       expect(body.data.id).toBe(groupId);
       expect(body.data.name).toBe('حلقة قالون - الطالب أحمد');
       expect(body.data.recitation_day).toBe(6);
-      expect(body.data.enrollment_status).toBe('Open');
 
       // Explicitly assert absence of restricted fields per API-012
       expect(body.data).not.toHaveProperty('teacher');
@@ -473,18 +358,12 @@ describe('GET /groups/:id (API-012 Integration)', () => {
     it('returns 403 Forbidden for group the student is not a member of (IDOR)', async () => {
       const admin = await registerAndLogin(
         'admin-detail@test-detail.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-detail-8@test-detail.com',
         UserRole.Teacher,
         'الشيخ زكريا',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-detail-8@test-detail.com',
-        UserRole.Assistant,
-        'الأستاذ فاروق',
         'Male',
       );
       const student = await registerAndLogin(
@@ -499,7 +378,6 @@ describe('GET /groups/:id (API-012 Integration)', () => {
         gender: 'Male',
         recitationDay: 1,
         teacherId: teacher.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -512,18 +390,12 @@ describe('GET /groups/:id (API-012 Integration)', () => {
     it('returns 403 Forbidden for group where student membership is Terminated', async () => {
       const admin = await registerAndLogin(
         'admin-detail@test-detail.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-detail-9@test-detail.com',
         UserRole.Teacher,
         'الشيخ إبراهيم',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-detail-9@test-detail.com',
-        UserRole.Assistant,
-        'الأستاذ توفيق',
         'Male',
       );
       const student = await registerAndLogin(
@@ -538,7 +410,6 @@ describe('GET /groups/:id (API-012 Integration)', () => {
         gender: 'Male',
         recitationDay: 3,
         teacherId: teacher.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
       });
 

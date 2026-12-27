@@ -1,4 +1,6 @@
 import React from 'react';
+import { Platform } from 'react-native';
+import * as SplashScreen from 'expo-splash-screen';
 import { render, screen, waitFor } from '@testing-library/react-native';
 import { useRequiredUpdate } from '@/shared/updates/use-required-update';
 import { restoreFirebaseToken } from '@/shared/auth/firebase-session';
@@ -16,6 +18,7 @@ jest.mock('react-native-gesture-handler', () => {
 });
 jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: jest.fn(),
+  setOptions: jest.fn(),
   hideAsync: jest.fn(),
 }));
 jest.mock('@expo-google-fonts/noto-sans-arabic', () => ({
@@ -66,4 +69,24 @@ it('does not mount routes or restore a session until the Android policy permits 
   rerender(<RootLayout />);
   expect(screen.getByText('required-update')).toBeTruthy();
   expect(screen.queryByText('app-navigator')).toBeNull();
+});
+
+it('keeps the Android logo visible until the update check and session restore finish', async () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'android');
+  try {
+    const status = jest.mocked(useRequiredUpdate);
+    status.mockReturnValue('checking');
+    jest.mocked(SplashScreen.hideAsync).mockClear();
+    jest.mocked(restoreFirebaseToken).mockResolvedValue(null);
+    const { rerender } = render(<RootLayout />);
+    expect(screen.getByTestId('startup-splash')).toBeTruthy();
+    expect(SplashScreen.hideAsync).toHaveBeenCalled();
+    status.mockReturnValue('allowed');
+    rerender(<RootLayout />);
+    expect(screen.getByTestId('startup-splash')).toBeTruthy();
+    expect(await screen.findByText('app-navigator')).toBeTruthy();
+    expect(screen.queryByTestId('startup-splash')).toBeNull();
+  } finally {
+    platform.restore();
+  }
 });

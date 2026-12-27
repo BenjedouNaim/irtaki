@@ -6,6 +6,7 @@ import {
   updateStudentActivity,
 } from '@/shared/api/activities.client';
 import { useAuthStore } from '@/shared/auth';
+import { studentHistoryKey } from './use-student-history';
 export function useStudentActivities() {
   const id = useAuthStore((s) => s.userId);
   const key = ['student-activities', id];
@@ -25,6 +26,7 @@ export function useStudentActivities() {
     },
     onSuccess: (data) => {
       client.setQueryData(key, data);
+      void client.invalidateQueries({ queryKey: studentHistoryKey(id) });
     },
     onError: () => {
       void client.invalidateQueries({ queryKey: key });

@@ -18,16 +18,11 @@ describe('GroupDetailUseCase', () => {
     name: 'حلقة الإمام قالون',
     gender: 'Male',
     recitation_day: 5,
-    enrollment_status: 'Open',
     lifecycle_state: 'Active',
     created_at: new Date('2026-08-20T10:00:00Z'),
     teacher: {
       id: '22222222-2222-2222-2222-222222222222',
       full_name: 'الشيخ محمد',
-    },
-    assistant: {
-      id: '33333333-3333-3333-3333-333333333333',
-      full_name: 'الأستاذ أحمد',
     },
   };
 
@@ -37,8 +32,6 @@ describe('GroupDetailUseCase', () => {
       countAll: jest.fn(),
       findByStaffIdForList: jest.fn(),
       findByActiveMemberForList: jest.fn(),
-      findAvailableForGender: jest.fn(),
-      findGenderByUserId: jest.fn(),
       findByIdForDetail: jest.fn(),
       findByActiveMemberAndGroupId: jest.fn(),
     };
@@ -57,13 +50,13 @@ describe('GroupDetailUseCase', () => {
     groupRepository = module.get(GROUP_REPOSITORY);
   });
 
-  describe('Admin role', () => {
-    it('should return full group detail for Admin when group exists', async () => {
+  describe('Supervisor role', () => {
+    it('should return full group detail for Supervisor when group exists', async () => {
       groupRepository.findByIdForDetail.mockResolvedValue(mockGroupRow);
 
       const result = await useCase.execute(
         'admin-id',
-        UserRole.Admin,
+        UserRole.Supervisor,
         mockGroupRow.id,
       );
 
@@ -76,15 +69,10 @@ describe('GroupDetailUseCase', () => {
           name: mockGroupRow.name,
           gender: mockGroupRow.gender,
           recitation_day: mockGroupRow.recitation_day,
-          enrollment_status: mockGroupRow.enrollment_status,
           lifecycle_state: mockGroupRow.lifecycle_state,
           teacher: {
             id: mockGroupRow.teacher.id,
             full_name: mockGroupRow.teacher.full_name,
-          },
-          assistant: {
-            id: mockGroupRow.assistant.id,
-            full_name: mockGroupRow.assistant.full_name,
           },
         },
       });
@@ -94,7 +82,7 @@ describe('GroupDetailUseCase', () => {
       groupRepository.findByIdForDetail.mockResolvedValue(null);
 
       await expect(
-        useCase.execute('admin-id', UserRole.Admin, 'nonexistent-id'),
+        useCase.execute('admin-id', UserRole.Supervisor, 'nonexistent-id'),
       ).rejects.toThrow(ForbiddenException);
 
       expect(groupRepository.findByIdForDetail).toHaveBeenCalledWith(
@@ -122,15 +110,10 @@ describe('GroupDetailUseCase', () => {
           name: mockGroupRow.name,
           gender: mockGroupRow.gender,
           recitation_day: mockGroupRow.recitation_day,
-          enrollment_status: mockGroupRow.enrollment_status,
           lifecycle_state: mockGroupRow.lifecycle_state,
           teacher: {
             id: mockGroupRow.teacher.id,
             full_name: mockGroupRow.teacher.full_name,
-          },
-          assistant: {
-            id: mockGroupRow.assistant.id,
-            full_name: mockGroupRow.assistant.full_name,
           },
         },
       });
@@ -146,32 +129,6 @@ describe('GroupDetailUseCase', () => {
       expect(groupRepository.findByStaffIdForList).toHaveBeenCalledWith(
         'teacher-id',
       );
-    });
-  });
-
-  describe('Assistant role', () => {
-    it('should return full group detail for Assistant when assigned to group', async () => {
-      groupRepository.findByStaffIdForList.mockResolvedValue([mockGroupRow]);
-
-      const result = await useCase.execute(
-        'assistant-id',
-        UserRole.Assistant,
-        mockGroupRow.id,
-      );
-
-      expect(groupRepository.findByStaffIdForList).toHaveBeenCalledWith(
-        'assistant-id',
-      );
-      expect(result.data).toHaveProperty('teacher');
-      expect(result.data).toHaveProperty('assistant');
-    });
-
-    it('should throw ForbiddenException when group is not assigned to Assistant', async () => {
-      groupRepository.findByStaffIdForList.mockResolvedValue([]);
-
-      await expect(
-        useCase.execute('assistant-id', UserRole.Assistant, mockGroupRow.id),
-      ).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -197,7 +154,6 @@ describe('GroupDetailUseCase', () => {
           id: mockGroupRow.id,
           name: mockGroupRow.name,
           recitation_day: mockGroupRow.recitation_day,
-          enrollment_status: mockGroupRow.enrollment_status,
         },
       });
 

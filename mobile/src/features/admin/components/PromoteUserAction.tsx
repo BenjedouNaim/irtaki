@@ -1,3 +1,4 @@
+import { SCOPE_LABELS, SupervisorScope, useAuthStore } from '@/shared/auth';
 import React, { useState } from 'react';
 import { StyleProp, ViewStyle } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -14,15 +15,16 @@ const NETWORK_ERROR_MESSAGE =
 /** Server error 5xx (UF §24) — generic; the server's own message never shows. */
 const SERVER_ERROR_MESSAGE = 'حدث خطأ أثناء ترقية المستخدم';
 
-/**
- * BR-R03 — only an account currently holding exactly `role = User` can be
- * promoted, so the action is offered exactly where it would succeed. The
- * Admin's own row is `role = Admin` and therefore never promotable, which is
- * why `403 CANNOT_PROMOTE_SELF` is unreachable from this UI (UF §24) while
- * still being enforced server-side.
- */
-export function canPromoteUser(user: Pick<UserListItem, 'role'>): boolean {
-  return user.role === 'User';
+export function canPromoteUser(
+  user: Pick<UserListItem, 'role' | 'supervisor_scope'>,
+  both = false,
+): boolean {
+  return (
+    user.role === 'User' ||
+    (both &&
+      (user.role === 'Supervisor' ||
+        (!user.supervisor_scope && ['Student', 'Teacher'].includes(user.role))))
+  );
 }
 
 /**
@@ -50,13 +52,7 @@ export interface PromoteUserActionProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/**
- * SCR-32's promote action (Figma 42:501 + 52:1193): the inline "ترقية" outline
- * button on a `role=User` row, the choose-role sheet it opens, and the
- * standard-weight confirmation UF §25 requires before `PATCH /users/{id}/role`
- * runs. Rows in any other role render nothing here — the list shows their
- * StatusBadge instead.
- */
+/** Show only compatible grants, then confirm the role and any supervision scope. */
 export function PromoteUserAction({
   user,
   onPromoted,
@@ -64,6 +60,10 @@ export function PromoteUserAction({
   className,
   style,
 }: PromoteUserActionProps) {
+  const canGrantSupervisor = useAuthStore(
+    (s) => s.role === 'Supervisor' && s.supervisorScope === 'Both',
+  );
+  const [scope, setScope] = useState<SupervisorScope | null>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<PromotableRole | null>(null);
@@ -73,7 +73,10 @@ export function PromoteUserAction({
   const isSubmitting = promotion.isPending;
   const displayName = user.full_name || user.email;
 
-  if (!canPromoteUser(user)) {
+  if (
+    !canPromoteUser(user, canGrantSupervisor) ||
+    useAuthStore.getState().userId === user.id
+  ) {
     return null;
   }
 
@@ -91,12 +94,17 @@ export function PromoteUserAction({
   };
 
   const handleSelectRole = (role: PromotableRole) => {
+    setScope(null);
     setSelectedRole(role);
     if (errorMessage) setErrorMessage(null);
   };
 
   const handleContinue = () => {
-    if (!selectedRole) return;
+    if (
+      !selectedRole ||
+      (selectedRole === 'Supervisor' && (!scope || !canGrantSupervisor))
+    )
+      return;
     setIsSheetOpen(false);
     setIsConfirmOpen(true);
   };
@@ -108,11 +116,16 @@ export function PromoteUserAction({
   };
 
   const handleConfirm = async () => {
-    if (!selectedRole) return;
+    if (
+      !selectedRole ||
+      (selectedRole === 'Supervisor' && (!scope || !canGrantSupervisor))
+    )
+      return;
     try {
       const promoted = await promotion.mutateAsync({
         userId: user.id,
         role: selectedRole,
+        ...(selectedRole === 'Supervisor' && scope && { scope }),
       });
 
       if (process.env.EXPO_OS === 'ios' || process.env.EXPO_OS === 'android') {
@@ -142,18 +155,30 @@ export function PromoteUserAction({
   return (
     <>
       <Button
-        label="ترقية"
+        label={user.role === 'User' ? 'ترقية' : 'إضافة دور'}
         variant="outline"
         size="small"
         onPress={openSheet}
         testID={`${testID}-button`}
-        accessibilityLabel={`ترقية ${displayName}`}
-        className={`w-[84px] ${className ?? ''}`}
+        accessibilityLabel={
+          user.role === 'User'
+            ? `ترقية ${displayName}`
+            : `إضافة دور إلى ${displayName}`
+        }
+        className={className}
         style={style}
       />
 
       <PromoteRoleSheet
         visible={isSheetOpen}
+        canGrantSupervisor={
+          canGrantSupervisor &&
+          user.role !== 'Supervisor' &&
+          !user.supervisor_scope
+        }
+        canGrantTeacher={user.role === 'User' || user.role === 'Supervisor'}
+        scope={scope}
+        onSelectScope={setScope}
         userName={displayName}
         selectedRole={selectedRole}
         onSelectRole={handleSelectRole}
@@ -167,9 +192,19 @@ export function PromoteUserAction({
       <ConfirmationDialog
         visible={isConfirmOpen}
         weight="standard"
-        title={`ترقية ${displayName} إلى ${roleLabel}؟`}
-        message="يصبح مؤهلًا للإسناد إلى مجموعة فورًا. لا يوجد خيار تنزيل في هذه النسخة."
-        confirmLabel={`ترقية إلى ${roleLabel}`}
+        title={
+          user.role === 'User'
+            ? `ترقية ${displayName} إلى ${roleLabel}؟`
+            : `إضافة دور ${roleLabel} إلى ${displayName}؟`
+        }
+        message={
+          selectedRole === 'Supervisor' && scope
+            ? `نطاق الإشراف: ${SCOPE_LABELS[scope]}. يشمل جميع الحلقات والمستخدمين الحاليين والمستقبليين ضمن هذا النطاق.`
+            : 'يصبح مؤهلًا للتدريس في حلقة.'
+        }
+        confirmLabel={
+          user.role === 'User' ? `ترقية إلى ${roleLabel}` : 'إضافة الدور'
+        }
         cancelLabel="إلغاء"
         loading={isSubmitting}
         onConfirm={() => void handleConfirm()}

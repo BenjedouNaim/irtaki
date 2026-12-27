@@ -10,8 +10,14 @@ jest.mock('@/shared/api/me.client');
 jest.mock('@/shared/api/auth.client');
 
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush, back: jest.fn() }),
+  useRouter: () => ({
+    push: mockPush,
+    back: jest.fn(),
+    canDismiss: () => false,
+    replace: mockReplace,
+  }),
   router: { back: jest.fn() },
 }));
 jest.mock('@/shared/auth/authStore', () => {
@@ -35,6 +41,30 @@ describe('ProfileScreen (SCR-34)', () => {
     jest.clearAllMocks();
   });
 
+  it.each(['Student', 'Teacher'] as const)(
+    'switches %s to supervisor and back from the shared profile',
+    async (role) => {
+      useAuthStore.getState().setSession('token', role, sampleProfile.id);
+      for (const target of ['Supervisor', role] as const) {
+        jest.spyOn(meApi, 'getMe').mockResolvedValueOnce({
+          ...sampleProfile,
+          role,
+          supervisor_scope: 'Female',
+        });
+        const view = render(<ProfileScreen />);
+        fireEvent.press(await view.findByTestId('profile-switch-role'));
+        expect(useAuthStore.getState().role).toBe(target);
+        expect(useAuthStore.getState().supervisorScope).toBe(
+          target === 'Supervisor' ? 'Female' : null,
+        );
+        expect(mockReplace).toHaveBeenCalledWith(
+          '/(app)/' + (target === 'Supervisor' ? 'admin' : role.toLowerCase()),
+        );
+        view.unmount();
+      }
+      useAuthStore.getState().clearSession();
+    },
+  );
   it('renders loading skeleton initially while fetching profile', async () => {
     // Return pending promise to keep component in loading state
     jest.spyOn(meApi, 'getMe').mockImplementation(() => new Promise(() => {}));
@@ -61,6 +91,9 @@ describe('ProfileScreen (SCR-34)', () => {
     expect(getByDisplayValue('Africa/Tunis')).toBeTruthy();
     expect(getByTestId('profile-submit-button')).toBeTruthy();
     expect(getByTestId('profile-logout-button')).toBeTruthy();
+    expect(() => getByTestId('profile-switch-role')).toThrow();
+    expect(() => getByTestId('privacy-policy-link')).toThrow();
+    expect(() => getByTestId('delete-account-link')).toThrow();
   });
 
   it('renders fallback placeholders when full_name and gender are null', async () => {

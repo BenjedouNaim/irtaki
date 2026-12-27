@@ -1,4 +1,11 @@
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import type { SupervisorScope } from '../../identity/domain/user-role.enum';
+import { canPlaceStudent } from '../domain/roster-placement';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { OnboardingRegistration } from '../domain/onboarding-registration';
 import { CoverageSet } from '../../progress/domain/coverage-set';
@@ -8,6 +15,18 @@ import {
   MEMBERSHIP_REPOSITORY,
   type IMembershipRepository,
 } from '../../memberships/domain/membership.repository.interface';
+
+interface RegistrationReview {
+  existing_student: boolean;
+  phone_number: string;
+  birth_date: string;
+  country_code: string;
+  city: string;
+  occupation: string;
+  memorization_direction: string;
+  old_coverage: string;
+  program_coverage: string;
+}
 
 const claimedError = () =>
   new ConflictException({
@@ -29,6 +48,102 @@ export class OnboardingRepository {
     private readonly coverage: CoverageRepository,
   ) {}
 
+  async review(id: string, scope: SupervisorScope) {
+    const [row] = await this.dataSource.query<RegistrationReview[]>(
+      `SELECT o.existing_student,o.phone_number,o.birth_date::text,o.country_code,o.city,o.occupation,o.memorization_direction,o.old_coverage::text,o.program_coverage::text
+ FROM onboarding_registrations o JOIN users u ON u.id=o.user_id
+ WHERE u.id=$1 AND u.role='User' AND ($2::text='Both' OR u.gender=$2)`,
+      [id, scope],
+    );
+    if (!row) throw new NotFoundException();
+    return row;
+  }
+  async place(
+    id: string,
+    scope: SupervisorScope,
+    group: string,
+    from: string | null,
+    baseline: (raw: string) => CoverageSet,
+    hizbs: readonly AyahRange[],
+  ) {
+    return this.dataSource.transaction(async (manager) => {
+      const [student] = await manager.query<
+        {
+          gender: string;
+          timezone: string;
+          role: string;
+          program: string;
+          start: string;
+        }[]
+      >(
+        `SELECT u.gender,u.timezone,u.role,o.program_coverage::text AS program,(o.created_at AT TIME ZONE u.timezone)::date::text AS start
+ FROM users u JOIN onboarding_registrations o ON o.user_id=u.id WHERE u.id=$1 AND ($2::text='Both' OR u.gender=$2) FOR UPDATE OF u,o`,
+        [id, scope],
+      );
+      if (!student) throw new NotFoundException();
+      // Lock both rosters in stable order against attendance saves and archive operations.
+      const groups = await manager.query<
+        { id: string; gender: string; lifecycle_state: string }[]
+      >(
+        'SELECT id,gender,lifecycle_state FROM groups WHERE id=ANY($1::uuid[]) AND gender=$2 ORDER BY id FOR UPDATE',
+        [from ? [group, from] : [group], student.gender],
+      );
+      const target = groups.find(
+        (g) => g.id === group && g.lifecycle_state === 'Active',
+      );
+      if (!target || (from && !groups.some((g) => g.id === from)))
+        throw new NotFoundException();
+      const [active] = await manager.query<{ id: string; group_id: string }[]>(
+        "SELECT id,group_id FROM memberships WHERE user_id=$1 AND state='Active' FOR UPDATE",
+        [id],
+      );
+      if (
+        !canPlaceStudent(
+          scope,
+          { ...student, group_id: active?.group_id ?? null },
+          target,
+          from,
+        )
+      )
+        throw new ConflictException({
+          error: 'INVALID_PLACEMENT',
+          message: 'تعذّر الإسناد. راجع دور الحساب وحلقته الحالية.',
+        });
+      if (active) {
+        // Retain the student's membership, attendance, activity and coverage history.
+        await manager.query(
+          'UPDATE memberships SET group_id=$2,updated_at=now() WHERE id=$1',
+          [active.id, group],
+        );
+        return { membership_id: active.id };
+      }
+      const member = await this.memberships.create(
+        {
+          userId: id,
+          groupId: group,
+          timezone: student.timezone,
+          joinRequestId: null,
+          startedAt: student.start,
+        },
+        manager,
+      );
+      await this.coverage.seedFromIntervals(
+        member.id,
+        baseline(student.program),
+        hizbs,
+        manager,
+      );
+      await manager.query(
+        'UPDATE onboarding_registrations SET membership_id=$2 WHERE user_id=$1',
+        [id, member.id],
+      );
+      await manager.query(
+        "UPDATE users SET role='Student',updated_at=now() WHERE id=$1",
+        [id],
+      );
+      return { membership_id: member.id };
+    });
+  }
   async isCompleted(userId: string): Promise<boolean> {
     const rows = await this.dataSource.query<Array<{ completed: boolean }>>(
       'SELECT EXISTS (SELECT 1 FROM onboarding_registrations WHERE user_id = $1) AS completed',

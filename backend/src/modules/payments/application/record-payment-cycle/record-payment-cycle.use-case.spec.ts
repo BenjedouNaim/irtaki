@@ -100,7 +100,7 @@ describe('RecordPaymentCycleUseCase (F-PAY-03 / API-047)', () => {
       expect(PAYMENT_CYCLE_AMOUNT).toBe(30);
     });
 
-    it('records recorded_by as the calling Assistant (BR-34)', async () => {
+    it('records recorded_by as the calling recorder (BR-34)', async () => {
       await record(0);
 
       expect(paymentRepository.createPaidCycle).toHaveBeenCalledWith(

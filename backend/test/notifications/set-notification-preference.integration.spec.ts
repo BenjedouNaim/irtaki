@@ -1,5 +1,5 @@
 import { signInFixture } from '../shared/firebase-fixtures';
-/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
+/* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -8,7 +8,6 @@ import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
-import { NotificationPreferenceDto } from '../../src/modules/notifications/application/notification-preference.dto';
 import {
   purgeNotificationLog,
   stopScheduledJobs,
@@ -27,7 +26,7 @@ interface PreferenceRow {
 }
 
 /** SAS §22.2 — the three account-critical events (BR-61, `is_mutable=false`). */
-const ACCOUNT_CRITICAL = ['N-03', 'N-04', 'N-08'];
+const ACCOUNT_CRITICAL = ['N-08'];
 /** SAS §22.2 — the five mutable events. */
 const MUTABLE = ['N-01', 'N-02', 'N-05', 'N-06', 'N-07'];
 
@@ -79,12 +78,12 @@ describe('PATCH /me/notification-preferences (F-NOT-04 / API-051 Integration)', 
   }
 
   async function registerAndLogin(role: UserRole): Promise<TestActor> {
-    // Reuse the single Admin row via the password-reset trick (house pattern,
-    // DB-UQ-08: exactly one Admin system-wide).
-    if (role === UserRole.Admin) {
+    // Reuse the single Supervisor row via the password-reset trick (house pattern,
+    // DB-UQ-08: exactly one Supervisor system-wide).
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -128,130 +127,10 @@ describe('PATCH /me/notification-preferences (F-NOT-04 / API-051 Integration)', 
     );
   }
 
-  describe('a mutable category (valid toggle)', () => {
-    it('answers 200 with the merged row and persists the mute', async () => {
-      const student = await registerAndLogin(UserRole.Student);
-
-      const res = await patch(student, {
-        category: 'N-01',
-        muted: true,
-      }).expect(HttpStatus.OK);
-
-      expect(res.status).not.toBe(HttpStatus.CREATED);
-      const row = res.body.data as NotificationPreferenceDto;
-      expect(row).toEqual({
-        category: 'N-01',
-        description: expect.any(String),
-        is_mutable: true,
-        muted: true,
-      });
-
-      const stored = await rowsFor(student.userId);
-      expect(stored).toHaveLength(1);
-      expect(stored[0].category).toBe('N-01');
-      expect(stored[0].muted).toBe(true);
-    });
-
-    it('unmutes the same category back to false', async () => {
-      const student = await registerAndLogin(UserRole.Student);
-
-      await patch(student, { category: 'N-02', muted: true }).expect(
-        HttpStatus.OK,
-      );
-      const res = await patch(student, {
-        category: 'N-02',
-        muted: false,
-      }).expect(HttpStatus.OK);
-
-      expect((res.body.data as NotificationPreferenceDto).muted).toBe(false);
-      const stored = await rowsFor(student.userId);
-      expect(stored).toHaveLength(1);
-      expect(stored[0].muted).toBe(false);
-    });
-
-    it('keeps ONE row per (user, category) across repeated writes (DB-UQ-10)', async () => {
-      const student = await registerAndLogin(UserRole.Student);
-
-      for (const muted of [true, false, true, true]) {
-        await patch(student, { category: 'N-05', muted }).expect(HttpStatus.OK);
-      }
-
-      const stored = await rowsFor(student.userId);
-      expect(stored).toHaveLength(1);
-      expect(stored[0].muted).toBe(true);
-    });
-
-    it.each(MUTABLE)(
-      'mutes %s — every category SAS §22.2 marks mutable',
-      async (category) => {
-        const student = await registerAndLogin(UserRole.Student);
-
-        const res = await patch(student, { category, muted: true }).expect(
-          HttpStatus.OK,
-        );
-
-        expect((res.body.data as NotificationPreferenceDto).is_mutable).toBe(
-          true,
-        );
-        expect((res.body.data as NotificationPreferenceDto).muted).toBe(true);
-      },
-    );
-
-    it.each([
-      UserRole.User,
-      UserRole.Student,
-      UserRole.Teacher,
-      UserRole.Assistant,
-      UserRole.Admin,
-    ])(
-      'lets a %s set its own preference (APIS §6.1 "Any / own")',
-      async (role) => {
-        const actor = await registerAndLogin(role);
-
-        await patch(actor, { category: 'N-06', muted: true }).expect(
-          HttpStatus.OK,
-        );
-
-        const stored = await rowsFor(actor.userId);
-        expect(stored.map((row) => row.category)).toContain('N-06');
-      },
-    );
-
-    it('writes against the caller from the JWT, not a user_id in the body', async () => {
-      const caller = await registerAndLogin(UserRole.Student);
-      const victim = await registerAndLogin(UserRole.Teacher);
-
-      // The allow-list DTO rejects the extra property outright (AGENTS §11).
-      await patch(caller, {
-        category: 'N-01',
-        muted: true,
-        user_id: victim.userId,
-      }).expect(HttpStatus.UNPROCESSABLE_ENTITY);
-
-      expect(await rowsFor(victim.userId)).toHaveLength(0);
-    });
-
-    it('leaves the GET catalogue consistent with what was written', async () => {
-      const student = await registerAndLogin(UserRole.Student);
-      await patch(student, { category: 'N-07', muted: true }).expect(
-        HttpStatus.OK,
-      );
-
-      const res = await request(app.getHttpServer())
-        .get('/api/v1/me/notification-preferences')
-        .set('Authorization', `Bearer ${student.accessToken}`)
-        .expect(HttpStatus.OK);
-
-      const rows = res.body.data as NotificationPreferenceDto[];
-      expect(rows.find((row) => row.category === 'N-07')?.muted).toBe(true);
-      expect(
-        rows
-          .filter((row) => row.category !== 'N-07')
-          .every((row) => row.muted === false),
-      ).toBe(true);
-    });
+  it.each(MUTABLE)('rejects unavailable category %s', async (category) => {
+    const actor = await registerAndLogin(UserRole.Student);
+    await patch(actor, { category, muted: true }).expect(422);
   });
-
   describe('an account-critical category (VR-38 / BR-61)', () => {
     it.each(ACCOUNT_CRITICAL)(
       'answers 422 ACCOUNT_CRITICAL_CATEGORY when muting %s',
@@ -277,7 +156,7 @@ describe('PATCH /me/notification-preferences (F-NOT-04 / API-051 Integration)', 
       const student = await registerAndLogin(UserRole.Student);
 
       const res = await patch(student, {
-        category: 'N-03',
+        category: 'N-08',
         muted: true,
         is_mutable: true,
       }).expect(HttpStatus.UNPROCESSABLE_ENTITY);
@@ -302,7 +181,7 @@ describe('PATCH /me/notification-preferences (F-NOT-04 / API-051 Integration)', 
       const student = await registerAndLogin(UserRole.Student);
 
       const res = await patch(student, {
-        category: 'N-04',
+        category: 'N-08',
         muted: true,
       }).expect(HttpStatus.UNPROCESSABLE_ENTITY);
 
@@ -316,14 +195,13 @@ describe('PATCH /me/notification-preferences (F-NOT-04 / API-051 Integration)', 
       UserRole.User,
       UserRole.Student,
       UserRole.Teacher,
-      UserRole.Assistant,
-      UserRole.Admin,
+      UserRole.Supervisor,
     ])(
       'refuses a %s too — no role may mute an account-critical category',
       async (role) => {
         const actor = await registerAndLogin(role);
 
-        await patch(actor, { category: 'N-03', muted: true }).expect(
+        await patch(actor, { category: 'N-08', muted: true }).expect(
           HttpStatus.UNPROCESSABLE_ENTITY,
         );
       },

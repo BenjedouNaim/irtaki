@@ -31,10 +31,10 @@ describe('ListUsersUseCase (F-ADM-02 / API-053)', () => {
   }
 
   const teacher = record('11111111-1111-1111-1111-111111111111');
-  const assistant = record('22222222-2222-2222-2222-222222222222', {
-    email: 'assistant@test.com',
+  const supervisor = record('22222222-2222-2222-2222-222222222222', {
+    email: 'supervisor@test.com',
     fullName: 'الأستاذ أحمد',
-    role: UserRole.Assistant,
+    role: UserRole.Supervisor,
     createdAt: '2026-09-02T08:00:00.000000Z',
   });
   const plainUser = record('33333333-3333-3333-3333-333333333333', {
@@ -66,7 +66,7 @@ describe('ListUsersUseCase (F-ADM-02 / API-053)', () => {
 
   it('asks for the first page of every role with the default limit of 20 (APIS §9.2)', async () => {
     userRepository.findPageByRole.mockResolvedValue({
-      rows: [teacher, assistant, plainUser],
+      rows: [teacher, supervisor, plainUser],
       hasMore: false,
     });
 
@@ -87,9 +87,9 @@ describe('ListUsersUseCase (F-ADM-02 / API-053)', () => {
         },
         {
           id: '22222222-2222-2222-2222-222222222222',
-          email: 'assistant@test.com',
+          email: 'supervisor@test.com',
           full_name: 'الأستاذ أحمد',
-          role: UserRole.Assistant,
+          role: UserRole.Supervisor,
         },
         {
           id: '33333333-3333-3333-3333-333333333333',
@@ -168,8 +168,8 @@ describe('ListUsersUseCase (F-ADM-02 / API-053)', () => {
 
     await useCase.execute({
       cursor: encodeCursor({
-        id: assistant.id,
-        sortKey: { createdAt: assistant.createdAt },
+        id: supervisor.id,
+        sortKey: { createdAt: supervisor.createdAt },
       }),
     });
 
@@ -177,8 +177,8 @@ describe('ListUsersUseCase (F-ADM-02 / API-053)', () => {
       role: null,
       limit: 20,
       cursor: {
-        id: assistant.id,
-        sortKey: { createdAt: assistant.createdAt },
+        id: supervisor.id,
+        sortKey: { createdAt: supervisor.createdAt },
       },
     });
   });

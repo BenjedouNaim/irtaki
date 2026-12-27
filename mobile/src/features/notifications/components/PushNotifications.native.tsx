@@ -13,29 +13,10 @@ import {
 import { useAuthStore } from '@/shared/auth';
 import { refreshAccessToken } from '@/shared/api/client';
 import { getMe } from '@/shared/api/me.client';
-import { listGroups } from '@/shared/api/groups.client';
-import { getGroupMemberships } from '@/shared/api/memberships.client';
 import { syncPushSession } from '../services/native-push-session.native';
 import { showLocalPush } from '../services/local-notification.native';
 import { parsePushPayload, type PushPayload } from '../utils/push-payload';
-import { pushDestination } from '../utils/push-destination';
 import { homeRouteForRole } from '@/navigation/roleHome';
-
-async function resolveTeacherGroup(
-  membershipId: string,
-): Promise<string | null> {
-  const { data: groups } = await listGroups();
-  for (const group of groups) {
-    const { data: roster } = await getGroupMemberships(group.id);
-    if (
-      roster.some(
-        (entry) => entry.id === membershipId && entry.state === 'Active',
-      )
-    )
-      return group.id;
-  }
-  return null;
-}
 
 export function PushNotifications() {
   const userId = useAuthStore((state) => state.userId);
@@ -124,16 +105,26 @@ export function PushNotifications() {
         )
           return;
         const session = useAuthStore.getState();
-        if (me.role !== previousRole) queryClient.clear();
+        const role =
+          session.role === 'Supervisor' && me.supervisor_scope
+            ? 'Supervisor'
+            : me.role;
+        if (role !== previousRole) queryClient.clear();
         else void queryClient.invalidateQueries();
-        if (me.role !== session.role && session.accessToken) {
-          session.setSession(session.accessToken, me.role, me.id);
+        if (
+          (role !== session.role ||
+            (role === 'Supervisor' &&
+              me.supervisor_scope !== session.supervisorScope)) &&
+          session.accessToken
+        ) {
+          session.setSession(
+            session.accessToken,
+            role,
+            me.id,
+            ...(me.supervisor_scope ? [me.supervisor_scope] : []),
+          );
         }
-        const destination = await pushDestination(
-          pending,
-          me.role,
-          resolveTeacherGroup,
-        );
+        const destination = homeRouteForRole(role);
         if (!cancelled && useAuthStore.getState().userId === userId)
           router.replace(destination);
       } catch {

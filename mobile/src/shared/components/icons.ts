@@ -1,7 +1,6 @@
 /**
- * Icon registry — the 44 stroke icons of the Figma "🔷 Icons" page (24px,
- * 1.75 weight), exported to `assets/icons/<name>.svg`. Metro needs static
- * `require` calls, hence the explicit map; the key union is the `Icon` name type.
+ * Icon registry. Metro needs static `require` calls for bundled SVG assets;
+ * the key union is the `Icon` name type.
  */
 export const ICONS = {
   // Lucide icons (ISC): https://github.com/lucide-icons/lucide
@@ -19,6 +18,7 @@ export const ICONS = {
   'chevron-right': require('../../../assets/icons/chevron-right.svg'),
   'chevron-down': require('../../../assets/icons/chevron-down.svg'),
   'arrow-left': require('../../../assets/icons/arrow-left.svg'),
+  'external-link': require('../../../assets/icons/external-link.svg'),
   check: require('../../../assets/icons/check.svg'),
   x: require('../../../assets/icons/x.svg'),
   plus: require('../../../assets/icons/plus.svg'),
@@ -53,6 +53,8 @@ export const ICONS = {
   sparkle: require('../../../assets/icons/sparkle.svg'),
   coins: require('../../../assets/icons/coins.svg'),
   history: require('../../../assets/icons/history.svg'),
+  // Font Awesome Free Brands (CC BY 4.0).
+  whatsapp: require('../../../assets/icons/whatsapp.svg'),
 } as const;
 
 export type IconName = keyof typeof ICONS;

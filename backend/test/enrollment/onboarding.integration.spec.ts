@@ -7,11 +7,13 @@ import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
 import type { TeacherMonitoringUseCase } from '../../src/modules/progress/application/teacher-monitoring.use-case';
 import type { TeacherDashboardDto } from '../../src/modules/dashboard/application/get-dashboard/dashboard-response.dto';
-import type { StudentActivitiesUseCase } from '../../src/modules/progress/application/student-activities.use-case';
+import { StudentActivitiesUseCase } from '../../src/modules/progress/application/student-activities.use-case';
+import { addDays } from '../../src/shared/calendar/local-date';
 import { signInFixture } from '../shared/firebase-fixtures';
 import { stopScheduledJobs } from '../shared/scheduled-jobs';
 
 type Activities = Awaited<ReturnType<StudentActivitiesUseCase['execute']>>;
+type History = Awaited<ReturnType<StudentActivitiesUseCase['history']>>;
 
 const base = {
   existing_student: true,
@@ -48,14 +50,15 @@ describe('Onboarding — roster claim and registration', () => {
       await Test.createTestingModule({ imports: [AppModule] }).compile()
     ).createNestApplication();
     app.setGlobalPrefix('api/v1');
-    await app.init();
+    // Keep one listener alive across concurrent Supertest requests.
+    await app.listen(0, '127.0.0.1');
     stopScheduledJobs(app);
     db = app.get(DataSource);
     const recitationDay = ((new Date().getUTCDay() + 2) % 7) + 1;
     await db.query(
-      `INSERT INTO groups (id,name,gender,recitation_day,enrollment_status,lifecycle_state,teacher_id,assistant_id,created_by)
-      SELECT $1,$2,'Male',$3,'Closed','Active', t.id,a.id,d.id FROM users t, users a, users d
-      WHERE t.email='teacher1@irtaki.tn' AND a.email='assistant1@irtaki.tn' AND d.role='Admin'`,
+      `INSERT INTO groups (id,name,gender,recitation_day,enrollment_status,lifecycle_state,teacher_id,created_by)
+      SELECT $1,$2,'Male',$3,'Closed','Active', t.id,d.id FROM users t, users d
+      WHERE t.email='teacher1@irtaki.tn' AND d.role='Supervisor' AND d.supervisor_scope='Both' LIMIT 1`,
       [groupId, `Onboarding ${groupId}`, recitationDay],
     );
   });
@@ -80,6 +83,10 @@ describe('Onboarding — roster claim and registration', () => {
         'DELETE FROM student_daily_activities WHERE membership_id IN (SELECT id FROM memberships WHERE group_id=$1)',
         [groupId],
       );
+      await db.query(
+        'DELETE FROM student_weekly_attendance WHERE membership_id IN (SELECT id FROM memberships WHERE group_id=$1)',
+        [groupId],
+      );
       await db.query('DELETE FROM memberships WHERE group_id=$1', [groupId]);
       await db.query('DELETE FROM groups WHERE id=$1', [groupId]);
       await db.query(
@@ -95,7 +102,7 @@ describe('Onboarding — roster claim and registration', () => {
       'INSERT INTO student_roster_links (phone_number,group_id) VALUES ($1,$2)',
       [phone, groupId],
     );
-  it('previews both directions, records editable activities and rejects past dates or other roles', async () => {
+  it('credits the range only after both sessions and keeps their times immutable', async () => {
     const phone = '+21620123459';
     await link(phone);
     const user = await signIn();
@@ -126,53 +133,202 @@ describe('Onboarding — roster claim and registration', () => {
     const { date, memorization } = response.body as Activities;
     if (!memorization) throw new Error('Expected memorization portion');
     expect(memorization.from).toEqual({ surah: 2, ayah: 24 });
-    const mark = {
+    expect(memorization.tafsir.completed).toBe(false);
+    expect(memorization.page_estimates).toHaveLength(
+      memorization.max_end_ayah - memorization.from.ayah + 1,
+    );
+    expect(memorization.page_estimates[1]).toBeGreaterThan(
+      memorization.page_estimates[0],
+    );
+    const history = () =>
+      http().get('/api/v1/me/activities/history').set('Authorization', auth);
+    const patchActivity = (body: Record<string, unknown>) =>
+      http()
+        .patch('/api/v1/me/activities')
+        .set('Authorization', auth)
+        .send(body);
+    const end = Date.now() - 100;
+    const timing = {
+      started_at: new Date(end - 3_000).toISOString(),
+      ended_at: new Date(end).toISOString(),
+      duration_seconds: 2, // A pause occurred during the three-second span.
+    };
+    const repetition = {
+      date,
+      activity: 'repetition',
+      repetitions: 50,
+      timing,
+    };
+    const mark = { date, activity: 'memorization', timing };
+    await patchActivity({ ...mark, date: '2000-01-01' }).expect(422);
+    await patchActivity({ ...mark, end_ayah: 999 }).expect(422);
+    await patchActivity({
+      ...mark,
+      timing: { ...timing, duration_seconds: 4 },
+    }).expect(422);
+    await patchActivity({
       date,
       activity: 'memorization',
       completed: true,
-      end_ayah: memorization.from.ayah,
-    };
-    await http()
-      .patch('/api/v1/me/activities')
-      .set('Authorization', auth)
-      .send({ ...mark, date: '2000-01-01' })
-      .expect(422);
-    await http()
-      .patch('/api/v1/me/activities')
-      .set('Authorization', auth)
-      .send({ ...mark, end_ayah: 999 })
-      .expect(422);
-    await http()
-      .patch('/api/v1/me/activities')
-      .set('Authorization', auth)
-      .send(mark)
+    }).expect(422);
+    await patchActivity(repetition).expect(422);
+
+    const tafsir = { date, activity: 'tafsir', completed: true };
+    await patchActivity({ ...tafsir, end_ayah: 24 }).expect(422);
+    await patchActivity({ ...tafsir, date: '2000-01-01' }).expect(422);
+    await patchActivity(tafsir)
       .expect(200)
-      .expect((r) =>
-        expect((r.body as Activities).memorization?.completed).toBe(true),
-      );
-    await http()
-      .patch('/api/v1/me/activities')
-      .set('Authorization', auth)
-      .send({ date, activity: 'recent', completed: true })
-      .expect(200)
-      .expect((r) =>
-        expect((r.body as Activities).recent.completed).toBe(true),
-      );
-    await http()
-      .patch('/api/v1/me/activities')
-      .set('Authorization', auth)
-      .send({ ...mark, completed: false })
-      .expect(200)
-      .expect((r) =>
-        expect((r.body as Activities).memorization?.completed).toBe(false),
-      );
+      .expect((r) => {
+        const data = r.body as Activities;
+        expect(data.memorization).toMatchObject({
+          completed: false,
+          hifdh: { completed: false },
+          repetition: { completed: false },
+          tafsir: { completed: true },
+        });
+        expect(data.progress).toEqual((response.body as Activities).progress);
+      });
     await http()
       .get('/api/v1/me/activities')
       .set('Authorization', auth)
       .expect(200)
       .expect((r) => {
-        expect((r.body as Activities).memorization?.completed).toBe(false);
-        expect((r.body as Activities).recent.completed).toBe(true);
+        expect((r.body as Activities).memorization?.tafsir.completed).toBe(
+          true,
+        );
+      });
+
+    await patchActivity({ ...mark, end_ayah: memorization.from.ayah })
+      .expect(200)
+      .expect((r) => {
+        const data = r.body as Activities;
+        expect(data.memorization).toMatchObject({
+          completed: false,
+          hifdh: { completed: true, timing },
+          repetition: { completed: false, timing: null },
+          tafsir: { completed: true },
+          to: memorization.from,
+        });
+        expect(data.progress).toEqual((response.body as Activities).progress);
+      });
+
+    const tomorrow = new Date(end + 86_400_000);
+    await history()
+      .expect(200)
+      .expect((r) => {
+        expect((r.body as History).summary).toMatchObject({
+          counts: { memorization: { completed: 0, expected: 1 } },
+          memorized_pages: 0,
+        });
+      });
+    const next = await app
+      .get(StudentActivitiesUseCase)
+      .execute(user.id, undefined, tomorrow);
+    expect(next.memorization).toMatchObject({
+      from: memorization.from,
+      to: memorization.from,
+      completed: false,
+      hifdh: { completed: false },
+      repetition: { completed: false },
+      tafsir: { completed: false },
+    });
+
+    const teacher = (await signInFixture(app, 'teacher1@irtaki.tn')).body;
+    const teacherAuth = `Bearer ${teacher.access_token}`;
+    await http()
+      .patch('/api/v1/me/activities')
+      .set('Authorization', teacherAuth)
+      .send(tafsir)
+      .expect(403);
+    const [member] = await db.query<{ id: string }[]>(
+      'SELECT id FROM memberships WHERE user_id=$1',
+      [user.id],
+    );
+    const roster = () =>
+      http()
+        .get(`/api/v1/groups/${groupId}/activities`)
+        .set('Authorization', teacherAuth);
+    await roster()
+      .expect(200)
+      .expect((r) => {
+        const body = r.body as Awaited<
+          ReturnType<TeacherMonitoringUseCase['group']>
+        >;
+        expect(
+          body.students.find((s) => s.membership_id === member.id)?.counts
+            .memorization.completed,
+        ).toBe(0);
+      });
+    await patchActivity({ ...repetition, repetitions: 49 }).expect(422);
+    await patchActivity({ ...tafsir, completed: false }).expect(200);
+    await patchActivity({
+      date,
+      activity: 'memorization',
+      end_ayah: memorization.from.ayah + 1,
+    }).expect(200);
+    await patchActivity(repetition)
+      .expect(200)
+      .expect((r) => {
+        const data = r.body as Activities;
+        expect(data.memorization).toMatchObject({
+          completed: true,
+          repetition: { completed: true, timing },
+          tafsir: { completed: false },
+        });
+        expect(data.progress).not.toEqual(
+          (response.body as Activities).progress,
+        );
+      });
+    const retry = await patchActivity({
+      ...repetition,
+      timing: { ...timing, duration_seconds: 1 },
+    }).expect(200);
+    expect((retry.body as Activities).memorization?.repetition?.timing).toEqual(
+      timing,
+    );
+    const credited = await history().expect(200);
+    expect((credited.body as History).summary).toMatchObject({
+      counts: { memorization: { completed: 1, expected: 1 } },
+    });
+    expect((credited.body as History).summary.memorized_pages).toBeCloseTo(
+      memorization.page_estimates[1],
+    );
+    await http()
+      .get(`/api/v1/memberships/${member.id}/activities`)
+      .set('Authorization', teacherAuth)
+      .expect(200)
+      .expect((r) => {
+        const teacherWeek = r.body as Awaited<
+          ReturnType<TeacherMonitoringUseCase['student']>
+        >;
+        expect(teacherWeek.summary).toEqual((credited.body as History).summary);
+      });
+
+    await roster()
+      .expect(200)
+      .expect((r) => {
+        const body = r.body as Awaited<
+          ReturnType<TeacherMonitoringUseCase['group']>
+        >;
+        expect(
+          body.students.find((s) => s.membership_id === member.id)?.counts
+            .memorization.completed,
+        ).toBe(1);
+      });
+    await http()
+      .get(`/api/v1/memberships/${member.id}/activities`)
+      .set('Authorization', teacherAuth)
+      .expect(200)
+      .expect((r) => {
+        const body = r.body as Awaited<
+          ReturnType<TeacherMonitoringUseCase['student']>
+        >;
+        expect(
+          body.days.find((d) => d.date === date)?.activity?.memorization,
+        ).toMatchObject({
+          hifdh: { completed: true, timing },
+          repetition: { completed: true, timing },
+        });
       });
   });
   it('records both revision portions independently and does not count new students as missing reports', async () => {
@@ -194,6 +350,8 @@ describe('Onboarding — roster claim and registration', () => {
     const plan = planResponse.body as Activities;
     expect(plan.cycle.length).toBe(2);
     expect(plan.rotating.ranges.length).toBeGreaterThan(0);
+    const history = () =>
+      http().get('/api/v1/me/activities/history').set('Authorization', token);
     await http()
       .patch('/api/v1/me/activities')
       .set('Authorization', token)
@@ -202,6 +360,13 @@ describe('Onboarding — roster claim and registration', () => {
       .expect((r) => {
         expect((r.body as Activities).rotating.completed).toBe(true);
         expect((r.body as Activities).recent.completed).toBe(false);
+      });
+    await history()
+      .expect(200)
+      .expect((r) => {
+        const { recent, rotating } = (r.body as History).summary.reviewed_pages;
+        expect(recent).toBe(0);
+        expect(rotating).toBeCloseTo(plan.rotating.pages, 1);
       });
     await http()
       .patch('/api/v1/me/activities')
@@ -212,12 +377,17 @@ describe('Onboarding — roster claim and registration', () => {
         expect((r.body as Activities).rotating.completed).toBe(true);
         expect((r.body as Activities).recent.completed).toBe(true);
       });
+    const studentWeek = (await history().expect(200)).body as History;
+    expect(studentWeek.summary.reviewed_pages.recent).toBeCloseTo(
+      plan.recent.pages,
+      1,
+    );
     const [member] = await db.query<Array<{ id: string }>>(
       'SELECT id FROM memberships WHERE user_id=$1',
       [student.id],
     );
     const staff = await db.query<Array<{ email: string }>>(
-      "SELECT email FROM users WHERE email IN ('teacher1@irtaki.tn','assistant1@irtaki.tn') OR role='Admin'",
+      "SELECT email FROM users WHERE email = 'teacher1@irtaki.tn' OR role='Supervisor'",
     );
     for (const person of staff) {
       const { body } = await signInFixture(app, person.email);
@@ -243,18 +413,13 @@ describe('Onboarding — roster claim and registration', () => {
           await http()
             .get(path)
             .set('Authorization', `Bearer ${body.access_token}`)
-            .expect(403);
+            .expect(body.supervisor_scope === 'Female' ? 403 : 200);
       }
       if (person.email === 'teacher1@irtaki.tn')
         await http()
           .get(`/api/v1/memberships/${member.id}/performance`)
           .set('Authorization', `Bearer ${body.access_token}`)
-          .expect(200)
-          .expect((r) => {
-            expect(r.body).toMatchObject({
-              data: { commitment_score: null, day_breakdown: { no_report: 0 } },
-            });
-          });
+          .expect(404);
     }
     const { body: teacher } = await signInFixture(app, 'teacher1@irtaki.tn');
     await link('+21620123461'); // unclaimed roster numbers must not count.
@@ -290,6 +455,9 @@ describe('Onboarding — roster claim and registration', () => {
           week_offset: 0,
           has_previous: false,
         });
+        expect(result.summary.reviewed_pages).toEqual(
+          studentWeek.summary.reviewed_pages,
+        );
         expect(
           result.days.find((d) => d.date === plan.date)?.activity,
         ).toMatchObject({
@@ -515,7 +683,9 @@ describe('Onboarding — roster claim and registration', () => {
       ...payload,
       birth_date: '2000-02-31',
     }).expect(422);
-    await post(user.access_token, { ...payload, role: 'Admin' }).expect(422);
+    await post(user.access_token, { ...payload, role: 'Supervisor' }).expect(
+      422,
+    );
     expect(
       (
         await db.query<{ claimed_by: string | null }[]>(
@@ -551,5 +721,316 @@ describe('Onboarding — roster claim and registration', () => {
   });
   it('rejects unauthenticated requests', async () => {
     await http().get('/api/v1/onboarding').expect(401);
+  });
+
+  it('returns only the signed-in student’s history and distinguishes absent from unrecorded', async () => {
+    const path = '/api/v1/me/activities/history';
+    await http().get(path).expect(401);
+    const student = await signIn();
+    const auth = `Bearer ${student.access_token}`;
+    const history = (offset: number) =>
+      http()
+        .get(path)
+        .query({ week_offset: offset })
+        .set('Authorization', auth);
+    await history(0).expect(403);
+    const phone = '+21620123462';
+    await link(phone);
+    await post(student.access_token, { ...base, phone_number: phone }).expect(
+      200,
+    );
+    const response = await history(0).expect(200);
+    const current = response.body as History;
+    expect(current).toMatchObject({
+      attendance: null,
+      has_previous: false,
+      week_offset: 0,
+    });
+    expect(current.days).toHaveLength(7);
+    expect(
+      current.days.find((day) => day.date === current.today)?.activity,
+    ).toBeTruthy();
+    expect(
+      current.days
+        .filter((day) => day.date > current.today)
+        .every((day) => day.activity === null),
+    ).toBe(true);
+    await history(1).expect(422);
+    await history(-1).expect(422);
+
+    const previousWeek = addDays(current.week_start, -7);
+    const [membership] = await db.query<{ id: string }[]>(
+      `WITH changed AS (
+         UPDATE memberships SET started_at=$1 WHERE user_id=$2 RETURNING id
+       ) SELECT id FROM changed`,
+      [previousWeek, student.id],
+    );
+    await db.query(
+      `INSERT INTO student_weekly_attendance (membership_id,week_start,present)
+       VALUES ($1,$2,false), ($1,$3,true)`,
+      [membership.id, current.week_start, previousWeek],
+    );
+    await history(0)
+      .expect(200)
+      .expect((r) =>
+        expect(r.body).toMatchObject({ attendance: false, has_previous: true }),
+      );
+    await history(1)
+      .expect(200)
+      .expect((r) => {
+        const past = r.body as History;
+        expect(past).toMatchObject({
+          attendance: true,
+          week_start: previousWeek,
+          has_previous: false,
+        });
+        expect(past.days[0].activity?.memorization?.from).toEqual({
+          surah: 2,
+          ayah: 24,
+        });
+      });
+
+    const otherStudent = await signIn();
+    const otherPhone = '+21620123463';
+    await link(otherPhone);
+    await post(otherStudent.access_token, {
+      ...base,
+      phone_number: otherPhone,
+    }).expect(200);
+    await http()
+      .get(path)
+      .query({ membership_id: membership.id })
+      .set('Authorization', `Bearer ${otherStudent.access_token}`)
+      .expect(200)
+      .expect((r) => expect(r.body).toMatchObject({ attendance: null }));
+    const { body: teacher } = await signInFixture(app, 'teacher1@irtaki.tn');
+    const teacherAuth = `Bearer ${teacher.access_token}`;
+    await http()
+      .get(`/api/v1/memberships/${membership.id}/activities`)
+      .query({ week_offset: 1 })
+      .set('Authorization', teacherAuth)
+      .expect(200)
+      .expect((r) => expect(r.body).toMatchObject({ attendance: true }));
+    await http().get(path).set('Authorization', teacherAuth).expect(403);
+
+    const attendancePath = `/api/v1/groups/${groupId}/attendance`;
+    type Attendance = Awaited<
+      ReturnType<TeacherMonitoringUseCase['attendance']>
+    >;
+    const readAttendance = (offset: number) =>
+      http()
+        .get(attendancePath)
+        .query({ week_offset: offset })
+        .set('Authorization', teacherAuth);
+    const saveAttendance = (
+      week: string,
+      students: { membership_id: string; present: boolean }[],
+      authorization = teacherAuth,
+    ) =>
+      http()
+        .put(attendancePath)
+        .set('Authorization', authorization)
+        .send({ week_start: week, students });
+    const past = (await readAttendance(1).expect(200)).body as Attendance;
+    expect(past).toMatchObject({
+      week_start: previousWeek,
+      saved: true,
+      has_previous: false,
+    });
+    expect(past.students).toEqual([
+      expect.objectContaining({ membership_id: membership.id, present: true }),
+    ]);
+    await http()
+      .get(`/api/v1/groups/${groupId}/activities`)
+      .query({ week_offset: 1 })
+      .set('Authorization', teacherAuth)
+      .expect(200)
+      .expect((r) =>
+        expect(r.body).toMatchObject({
+          week_start: previousWeek,
+          students: [{ membership_id: membership.id }],
+        }),
+      );
+
+    const correction = [{ membership_id: membership.id, present: false }];
+    const { body: unassignedTeacher } = await signInFixture(
+      app,
+      'teacher2@irtaki.tn',
+    );
+    await http()
+      .get(attendancePath)
+      .set('Authorization', `Bearer ${unassignedTeacher.access_token}`)
+      .expect(403);
+    await saveAttendance(
+      previousWeek,
+      correction,
+      `Bearer ${unassignedTeacher.access_token}`,
+    ).expect(403);
+    await saveAttendance(previousWeek, correction, auth).expect(403);
+    await saveAttendance(addDays(current.week_start, 7), correction).expect(
+      422,
+    );
+    await saveAttendance(addDays(previousWeek, 1), correction).expect(422);
+    await saveAttendance(previousWeek, [
+      { membership_id: uuidv7(), present: false },
+    ]).expect(409);
+    await readAttendance(1)
+      .expect(200)
+      .expect((r) =>
+        expect((r.body as Attendance).students[0].present).toBe(true),
+      );
+    await saveAttendance(previousWeek, correction).expect(200);
+    await history(1)
+      .expect(200)
+      .expect((r) => expect(r.body).toMatchObject({ attendance: false }));
+
+    const roster = (await readAttendance(0).expect(200)).body as Attendance;
+    const marks = roster.students.map(({ membership_id }) => ({
+      membership_id,
+      present: membership_id === membership.id,
+    }));
+    expect(roster.students.some(({ present }) => present === null)).toBe(true);
+    await saveAttendance(roster.week_start, marks.slice(1)).expect(409);
+    await saveAttendance(roster.week_start, marks).expect(200);
+    const reopened = (await readAttendance(0).expect(200)).body as Attendance;
+    expect(reopened.saved).toBe(true);
+    expect(
+      reopened.students.map(({ membership_id, present }) => ({
+        membership_id,
+        present,
+      })),
+    ).toEqual(marks);
+    await history(0)
+      .expect(200)
+      .expect((r) => expect(r.body).toMatchObject({ attendance: true }));
+    await http()
+      .get(path)
+      .set('Authorization', `Bearer ${otherStudent.access_token}`)
+      .expect(200)
+      .expect((r) => expect(r.body).toMatchObject({ attendance: false }));
+  });
+  it('reviews completed requests, assigns once and restricts supervision to scoped reads', async () => {
+    const admin = await signInFixture(app, 'admin@irtaki.tn');
+    const supervisor = await signIn(),
+      candidate = await signIn(),
+      unfinished = await signIn();
+    await db.query(
+      "UPDATE users SET role='Supervisor',supervisor_scope='Female' WHERE id=$1",
+      [supervisor.id],
+    );
+    const auth = 'Bearer ' + admin.body.access_token,
+      other = 'Bearer ' + supervisor.access_token;
+    await post(candidate.access_token, {
+      ...base,
+      phone_number: '+21621111111',
+      existing_student: false,
+      program_coverage: [],
+    }).expect(200);
+    const review = '/api/v1/onboarding/' + candidate.id;
+    await http().get(review).set('Authorization', other).expect(404);
+    await http().get(review).set('Authorization', auth).expect(200);
+    await http()
+      .get('/api/v1/onboarding/' + unfinished.id)
+      .set('Authorization', auth)
+      .expect(404);
+    const list = async () =>
+      (
+        await http()
+          .get('/api/v1/users?view=requests&limit=100')
+          .set('Authorization', auth)
+          .expect(200)
+      ).body as { data: { id: string }[] };
+    expect((await list()).data.map((r) => r.id)).toContain(candidate.id);
+    expect((await list()).data.map((r) => r.id)).not.toContain(unfinished.id);
+    const place = (token: string) =>
+      http()
+        .patch(review + '/group')
+        .set('Authorization', token)
+        .send({ group_id: groupId });
+    await place(other).expect(404);
+    const attempts = await Promise.all([place(auth), place(auth)]);
+    expect(attempts.map((a) => a.status).sort()).toEqual([200, 409]);
+    expect((await list()).data.map((r) => r.id)).not.toContain(candidate.id);
+    const [member] = await db.query<{ id: string }[]>(
+      'SELECT id FROM memberships WHERE user_id=$1',
+      [candidate.id],
+    );
+    const attendance = '/api/v1/groups/' + groupId + '/attendance';
+    for (const path of [
+      attendance,
+      '/api/v1/groups/' + groupId + '/activities',
+      '/api/v1/memberships/' + member.id + '/activities',
+    ]) {
+      await http().get(path).set('Authorization', other).expect(403);
+      await http().get(path).set('Authorization', auth).expect(200);
+    }
+    await http()
+      .put(attendance)
+      .set('Authorization', auth)
+      .send({})
+      .expect(403);
+
+    const next = uuidv7();
+    await db.query(
+      `INSERT INTO groups(id,name,gender,recitation_day,teacher_id,created_by)
+    SELECT $1,$2,gender,recitation_day % 7 + 1,teacher_id,created_by FROM groups WHERE id=$3`,
+      [next, 'Transfer ' + next, groupId],
+    );
+    try {
+      const move = (from: string, to: string) =>
+        http()
+          .patch(review + '/group')
+          .set('Authorization', auth)
+          .send({ group_id: to, from_group_id: from });
+      await db.query(
+        'UPDATE memberships SET started_at=CURRENT_DATE-28 WHERE id=$1',
+        [member.id],
+      );
+      const prior = await http()
+        .get(attendance + '?week_offset=1')
+        .set('Authorization', auth)
+        .expect(200);
+      const original = (prior.body as { week_start: string }).week_start;
+      await db.query(
+        'INSERT INTO student_weekly_attendance VALUES ($1,$2,false)',
+        [member.id, original],
+      );
+      await move(groupId, next).expect(200, { membership_id: member.id });
+      const afterTransfer = async (present: boolean) => {
+        const roster = await http()
+          .get('/api/v1/groups/' + next + '/attendance?week_offset=1')
+          .set('Authorization', auth)
+          .expect(200);
+        expect(roster.body).toMatchObject({
+          students: [{ membership_id: member.id, present }],
+        });
+        for (const [path, token] of [
+          ['/api/v1/memberships/' + member.id + '/activities', auth],
+          ['/api/v1/me/activities/history', 'Bearer ' + candidate.access_token],
+        ]) {
+          await http()
+            .get(path + '?week_offset=1')
+            .set('Authorization', token)
+            .expect(200)
+            .expect((r) =>
+              expect(r.body).toMatchObject({ attendance: present }),
+            );
+        }
+      };
+      await afterTransfer(false);
+      await db.query(
+        'INSERT INTO student_weekly_attendance VALUES ($1,$2,true)',
+        [member.id, addDays(original, 1)],
+      );
+      await afterTransfer(true);
+      await move(groupId, next).expect(409);
+      await move(next, groupId).expect(200, { membership_id: member.id });
+    } finally {
+      await db.query('UPDATE memberships SET group_id=$1 WHERE group_id=$2', [
+        groupId,
+        next,
+      ]);
+      await db.query('DELETE FROM groups WHERE id=$1', [next]);
+    }
   });
 });

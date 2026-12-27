@@ -160,6 +160,7 @@ module.exports = {
           info: '#1D4ED8',
         },
         // text/brand shorthand (`text-brand dark:text-brand-dark`)
+        identity: { DEFAULT: '#00343C', dark: '#37D6A1' },
         brand: { DEFAULT: '#0E6B4A', dark: '#68BD9C' },
 
         // ---- Semantic borders (border/*) → `border-line-…`; `border-default` is the alias ----

@@ -20,16 +20,11 @@ describe('UnarchiveGroupUseCase', () => {
     name: 'حلقة قالون',
     gender: 'Male',
     recitation_day: 5,
-    enrollment_status: 'Open',
     lifecycle_state: 'Active',
     created_at: new Date('2026-08-22T10:00:00Z'),
     teacher: {
       id: '22222222-2222-2222-2222-222222222222',
       full_name: 'الشيخ محمد',
-    },
-    assistant: {
-      id: '33333333-3333-3333-3333-333333333333',
-      full_name: 'الأستاذ أحمد',
     },
   };
 

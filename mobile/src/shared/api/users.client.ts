@@ -1,14 +1,17 @@
 import { apiClient } from './client';
 
 /** The five roles E-01 User can hold (DMS, APIS §10.13). */
-export type UserRoleName =
-  'Admin' | 'Teacher' | 'Assistant' | 'Student' | 'User';
+export type UserRoleName = 'Teacher' | 'Supervisor' | 'Student' | 'User';
 
 export interface UserListItem {
   id: string;
+  supervisor_scope?: import('../auth/types').SupervisorScope;
   email: string;
   full_name: string | null;
   role: string;
+  gender?: 'Male' | 'Female' | null;
+  onboarded?: boolean;
+  group?: { id: string; name: string; membership_id: string };
 }
 
 /** APIS §9.1 collection envelope — cursor block, no totals. */
@@ -26,6 +29,9 @@ export interface ListUsersResponse {
  * API-X04). Omitting `role` returns every role — the directory SCR-32 shows.
  */
 export interface ListUsersParams {
+  view?: 'requests' | 'assigned';
+  search?: string;
+  gender?: 'Male' | 'Female';
   role?: UserRoleName;
   cursor?: string;
   limit?: number;
@@ -41,6 +47,9 @@ export async function listUsers(
 ): Promise<ListUsersResponse> {
   return apiClient.get<ListUsersResponse>('/users', {
     params: {
+      ...(params.view && { view: params.view }),
+      ...(params.search && { search: params.search }),
+      ...(params.gender && { gender: params.gender }),
       ...(params.role ? { role: params.role } : {}),
       ...(params.cursor ? { cursor: params.cursor } : {}),
       ...(params.limit !== undefined ? { limit: params.limit } : {}),
@@ -48,15 +57,9 @@ export async function listUsers(
   });
 }
 
-/**
- * The staff-assignment picker read (F-GRP-04): every Teacher or every
- * Assistant, in one call. It asks for the largest page APIS §9.2 allows
- * (100) because the picker renders a complete choice list rather than an
- * infinite scroll — a centre with more than 100 accounts in one staff role
- * is far outside anything the single-centre scope (SRS §13) describes.
- */
+/** Teacher picker for group creation and reassignment. */
 export async function listUsersByRole(
-  role?: 'Teacher' | 'Assistant',
+  role?: 'Teacher',
 ): Promise<ListUsersResponse> {
   return listUsers({ role, limit: 100 });
 }
@@ -65,7 +68,7 @@ export async function listUsersByRole(
  * The two roles BR-R03 allows a `User` to be promoted to (APIS §10.13). No
  * other transition exists on this endpoint — there is no demotion path.
  */
-export type PromotableRole = 'Teacher' | 'Assistant';
+export type PromotableRole = 'Teacher' | 'Supervisor';
 
 export interface PromoteUserRoleResponse {
   data: UserListItem;
@@ -79,8 +82,31 @@ export interface PromoteUserRoleResponse {
 export async function promoteUserRole(
   userId: string,
   role: PromotableRole,
+  scope?: import('../auth/types').SupervisorScope,
 ): Promise<PromoteUserRoleResponse> {
   return apiClient.patch<PromoteUserRoleResponse>(`/users/${userId}/role`, {
     role,
+    ...(scope && { supervisor_scope: scope }),
   });
+}
+
+export interface RegistrationReview {
+  existing_student: boolean;
+  memorization_direction: 'forward' | 'reverse';
+  birth_date: string;
+  phone_number: string;
+  occupation: string;
+  country_code: string;
+  city: string;
+  old_coverage: string[];
+  program_coverage: string[];
+}
+export function reviewRegistration(id: string) {
+  return apiClient.get<RegistrationReview>('/onboarding/' + id);
+}
+export function placeStudent(user: UserListItem, group: string) {
+  return apiClient.patch<{ membership_id: string }>(
+    '/onboarding/' + user.id + '/group',
+    { group_id: group, from_group_id: user.group?.id },
+  );
 }

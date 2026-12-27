@@ -1,8 +1,5 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { uuidv7 } from 'uuidv7';
 import {
   FIREBASE_IDENTITY,
   type IFirebaseIdentity,
@@ -14,7 +11,6 @@ import {
 import { User } from '../../domain/user.entity';
 import { UserRole } from '../../domain/user-role.enum';
 import { isValidIanaTimezone } from '../../domain/timezone.util';
-import { AuditEntryTypeOrmEntity } from '../../infrastructure/audit-entry.typeorm-entity';
 import { MeResponseDto } from '../me/me-response.dto';
 import { GoogleSignInDto } from './google-sign-in.dto';
 
@@ -24,8 +20,6 @@ export class GoogleSignInUseCase {
     @Inject(FIREBASE_IDENTITY) private readonly identity: IFirebaseIdentity,
     @Inject(USER_REPOSITORY) private readonly users: IUserRepository,
     private readonly config: ConfigService,
-    @InjectRepository(AuditEntryTypeOrmEntity)
-    private readonly audits: Repository<AuditEntryTypeOrmEntity>,
   ) {}
 
   async execute(dto: GoogleSignInDto): Promise<MeResponseDto> {
@@ -55,23 +49,10 @@ export class GoogleSignInUseCase {
           });
       }
     }
-    try {
-      await this.audits.save({
-        id: uuidv7(),
-        actorId: user.id,
-        action: 'LOGIN',
-        targetType: 'User',
-        targetId: user.id,
-        previousValue: null,
-        newValue: { role: user.role, email: user.email },
-        occurredAt: new Date(),
-      });
-    } catch {
-      // Audit failure must not block sign-in.
-    }
     return {
       id: user.id,
       role: user.role,
+      ...(user.supervisorScope && { supervisor_scope: user.supervisorScope }),
       email: user.email,
       full_name: user.fullName,
       gender: user.gender,

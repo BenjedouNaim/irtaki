@@ -59,6 +59,16 @@ The backend's service-account JSON is configured separately using
 [`backend/.env.example`](../backend/.env.example). Firebase config files for the
 mobile apps are different from the private service-account key.
 
+### Browser Google sign-in
+
+Register a Web app in the same Firebase project as the API and add
+`irtaki.chrigui.dev` under Firebase Authentication → Settings → Authorized domains.
+Set `EXPO_PUBLIC_FIREBASE_WEB_CONFIG` in `mobile/.env` for development and in GitHub
+Actions repository variables for the production web build. The value is the
+public Web app SDK configuration as JSON, with `apiKey`, `authDomain`, `projectId`,
+and `appId`. Use the `authDomain` provided by Firebase. The web Docker build
+accepts the same value as a build argument and embeds it in the browser bundle.
+
 ## Android force updates (Firebase Remote Config)
 
 The Android app checks the installed native version name (not the JavaScript
@@ -254,10 +264,10 @@ FCM notification+data messages display fixed generic Arabic text through the OS
 while the app is backgrounded/closed. Foreground messages create one local alert.
 Notification taps validate the event/identifier, refresh the authenticated session,
 then follow UF §8's existing role/resource destinations. Push data never grants
-access or changes a role. Acceptance/removal uses the role returned by the server;
+access or changes a role. Membership removal uses the role returned by the server;
 notification data contains only `eventType` and `resourceId`.
 
-All eight existing categories and mute rules remain. Delivery is best effort;
+Only membership removal (N-08) is active and cannot be muted. Delivery is best effort;
 permission denial, OS restrictions, force-stop, or network/provider failures can
 prevent display. There is no browser push or in-app notification history.
 

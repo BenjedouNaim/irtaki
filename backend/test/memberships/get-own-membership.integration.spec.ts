@@ -56,7 +56,7 @@ describe('GET /memberships/mine (F-MEM-01 / API-025 Integration)', () => {
       `DELETE FROM groups
        WHERE name LIKE $1
           OR teacher_id IN (SELECT id FROM users WHERE email LIKE $2)
-          OR assistant_id IN (SELECT id FROM users WHERE email LIKE $2)
+
           OR created_by IN (SELECT id FROM users WHERE email LIKE $2)`,
       [`${testGroupPrefix}%`, `%${testEmailDomain}`],
     );
@@ -95,23 +95,21 @@ describe('GET /memberships/mine (F-MEM-01 / API-025 Integration)', () => {
     recitationDay?: number;
   }): Promise<{ id: string; name: string }> {
     const teacher = await registerAndLogin(UserRole.Teacher);
-    const assistant = await registerAndLogin(UserRole.Assistant);
     const id = uuidv7();
     const name = `${testGroupPrefix} ${uuidv7()}`;
 
     await dataSource.query(
       `INSERT INTO groups (
          id, name, gender, recitation_day, enrollment_status,
-         lifecycle_state, teacher_id, assistant_id, created_by,
+         lifecycle_state, teacher_id,  created_by,
          created_at, updated_at
-       ) VALUES ($1, $2, 'Male', $3, $4, 'Active', $5, $6, $5, now(), now())`,
+       ) VALUES ($1, $2, 'Male', $3, $4, 'Active', $5, $5, now(), now())`,
       [
         id,
         name,
         options?.recitationDay ?? 4,
         options?.enrollmentStatus ?? 'Closed',
         teacher.userId,
-        assistant.userId,
       ],
     );
 
@@ -176,7 +174,6 @@ describe('GET /memberships/mine (F-MEM-01 / API-025 Integration)', () => {
           id: activeGroup.id,
           name: activeGroup.name,
           recitation_day: 6,
-          enrollment_status: 'Closed',
         },
         started_at: '2026-08-01',
         state: 'Active',
@@ -206,7 +203,7 @@ describe('GET /memberships/mine (F-MEM-01 / API-025 Integration)', () => {
     expect(response.body).not.toHaveProperty('data');
   });
 
-  it.each([UserRole.User, UserRole.Teacher, UserRole.Assistant])(
+  it.each([UserRole.User, UserRole.Teacher])(
     'returns 403 for the %s role',
     async (role) => {
       const actor = await registerAndLogin(role);

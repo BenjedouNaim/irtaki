@@ -45,7 +45,7 @@ describe('User Domain Entity', () => {
       });
     }
 
-    it.each<PromotionTargetRole>([UserRole.Teacher, UserRole.Assistant])(
+    it.each<PromotionTargetRole>([UserRole.Teacher])(
       'promotes a User to %s and bumps updatedAt',
       (target) => {
         const user = makeUser(UserRole.User);
@@ -60,21 +60,19 @@ describe('User Domain Entity', () => {
       },
     );
 
-    it.each([
-      UserRole.Teacher,
-      UserRole.Assistant,
-      UserRole.Student,
-      UserRole.Admin,
-    ])('refuses %s as a source role, so demotion is impossible', (source) => {
-      const user = makeUser(source);
+    it.each([UserRole.Teacher, UserRole.Student, UserRole.Supervisor])(
+      'refuses %s as a source role, so demotion is impossible',
+      (source) => {
+        const user = makeUser(source);
 
-      expect(() => user.promoteTo(UserRole.Assistant)).toThrow(
-        SourceRoleNotUserError,
-      );
-      expect(user.role).toBe(source);
-    });
+        expect(() => user.promoteTo(UserRole.Teacher)).toThrow(
+          SourceRoleNotUserError,
+        );
+        expect(user.role).toBe(source);
+      },
+    );
 
-    it.each([UserRole.Admin, UserRole.Student, UserRole.User])(
+    it.each([UserRole.Supervisor, UserRole.Student, UserRole.User])(
       'refuses %s as a promotion target role',
       (target) => {
         const user = makeUser(UserRole.User);
@@ -130,16 +128,27 @@ describe('User Domain Entity', () => {
     });
   });
 
-  describe('INV-02 — the Admin is a singleton the domain cannot mint (BR-R05, DEC-C07)', () => {
-    it('keeps Admin out of the promotion target set (DB-UQ-08 guards the row)', () => {
+  describe('Supervisor promotion', () => {
+    it.each(['Male', 'Female', 'Both'] as const)(
+      'stores an explicit %s scope',
+      (scope) => {
+        const user = makeUserForScope();
+        user.promoteTo(UserRole.Supervisor, scope);
+        expect(user.supervisorScope).toBe(scope);
+      },
+    );
+    function makeUserForScope() {
+      return new User({
+        email: 'new@test.com',
+        firebaseUid: 'new',
+        timezone: 'Africa/Tunis',
+      });
+    }
+    it('rejects a supervisor without a scope', () => {
       expect(PROMOTION_TARGET_ROLES).toEqual([
         UserRole.Teacher,
-        UserRole.Assistant,
+        UserRole.Supervisor,
       ]);
-      expect(PROMOTION_TARGET_ROLES).not.toContain(UserRole.Admin);
-    });
-
-    it('refuses to promote anyone to Admin, so no second Admin can appear', () => {
       const user = new User({
         email: 'aspirant@example.com',
         firebaseUid: 'hash123',
@@ -147,28 +156,28 @@ describe('User Domain Entity', () => {
       });
 
       expect(() =>
-        user.promoteTo(UserRole.Admin as unknown as UserRole.Teacher),
+        user.promoteTo(UserRole.Supervisor as unknown as UserRole.Teacher),
       ).toThrow(InvalidPromotionTargetRoleError);
       expect(user.role).toBe(UserRole.User);
     });
 
-    it('refuses Admin as a source role, so the Admin cannot demote itself', () => {
+    it('refuses Supervisor as a source role, so the Supervisor cannot demote itself', () => {
       const admin = new User({
         email: 'admin@example.com',
         firebaseUid: 'hash123',
         timezone: 'Africa/Tunis',
-        role: UserRole.Admin,
+        role: UserRole.Supervisor,
       });
 
       expect(() => admin.promoteTo(UserRole.Teacher)).toThrow(
         SourceRoleNotUserError,
       );
-      expect(admin.role).toBe(UserRole.Admin);
+      expect(admin.role).toBe(UserRole.Supervisor);
     });
   });
 
   describe('INV-07 — staff cannot be demoted (BR-44)', () => {
-    it.each([UserRole.Teacher, UserRole.Assistant])(
+    it.each([UserRole.Teacher])(
       'gives %s no transition back to User — demotion is structurally absent, not merely unimplemented',
       (staffRole) => {
         const staff = new User({
@@ -200,7 +209,7 @@ describe('User Domain Entity', () => {
         timezone: 'Africa/Tunis',
       });
 
-      user.promoteTo(UserRole.Assistant);
+      user.promoteTo(UserRole.Teacher);
 
       const serialised = JSON.stringify(
         Object.getOwnPropertyNames(user).reduce<Record<string, unknown>>(
@@ -213,7 +222,7 @@ describe('User Domain Entity', () => {
       );
 
       expect(serialised).not.toContain(UserRole.User);
-      expect(user.role).toBe(UserRole.Assistant);
+      expect(user.role).toBe(UserRole.Teacher);
     });
 
     it('carries no history collection — the deliberate absence DQ-07 resolved', () => {

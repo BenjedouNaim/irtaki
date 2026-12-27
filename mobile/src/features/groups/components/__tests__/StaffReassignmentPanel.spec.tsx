@@ -1,5 +1,11 @@
 import React from 'react';
-import { render, fireEvent, act, waitFor } from '@testing-library/react-native';
+import {
+  screen,
+  render,
+  fireEvent,
+  act,
+  waitFor,
+} from '@testing-library/react-native';
 import { StaffReassignmentPanel } from '../StaffReassignmentPanel';
 import * as groupsApi from '@/shared/api/groups.client';
 import * as usersApi from '@/shared/api/users.client';
@@ -19,11 +25,6 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
     full_name: 'الشيخ محمد الحالي',
   };
 
-  const mockCurrentAssistant = {
-    id: 'assistant-1',
-    full_name: 'الأستاذ أحمد الحالي',
-  };
-
   const mockTeachersList: usersApi.UserListItem[] = [
     {
       id: 'teacher-1',
@@ -39,27 +40,12 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
     },
   ];
 
-  const mockAssistantsList: usersApi.UserListItem[] = [
-    {
-      id: 'assistant-1',
-      email: 'assistant1@test.com',
-      full_name: 'الأستاذ أحمد الحالي',
-      role: 'Assistant',
-    },
-    {
-      id: 'assistant-2',
-      email: 'assistant2@test.com',
-      full_name: 'الأستاذ كمال الجديد',
-      role: 'Assistant',
-    },
-  ];
-
   const mockStaffLists = () =>
     jest.spyOn(usersApi, 'listUsersByRole').mockImplementation((role) => {
       if (role === 'Teacher') {
         return Promise.resolve({ data: mockTeachersList, pagination: NO_MORE });
       }
-      return Promise.resolve({ data: mockAssistantsList, pagination: NO_MORE });
+      return Promise.resolve({ data: [], pagination: NO_MORE });
     });
 
   beforeEach(() => {
@@ -76,7 +62,7 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
     fireEvent.press(open);
   }
 
-  it('renders the current staff and a loading CTA while fetching the candidates', () => {
+  it('shows a single disabled teacher row while loading candidates', () => {
     jest
       .spyOn(usersApi, 'listUsersByRole')
       .mockImplementation(() => new Promise(() => {})); // Never resolves
@@ -85,20 +71,18 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
       <StaffReassignmentPanel
         groupId={mockGroupId}
         currentTeacher={mockCurrentTeacher}
-        currentAssistant={mockCurrentAssistant}
       />,
     );
 
-    expect(getByText('الطاقم')).toBeTruthy();
-    expect(getByTestId('staff-current-teacher')).toHaveTextContent(
+    expect(screen.queryByText('الطاقم')).toBeNull();
+    expect(getByTestId('staff-reassign-open-button-title')).toHaveTextContent(
       'الشيخ محمد الحالي',
     );
-    expect(getByTestId('staff-current-assistant')).toHaveTextContent(
-      'الأستاذ أحمد الحالي',
-    );
-    expect(getByTestId('staff-reassign-loading')).toBeTruthy();
+    expect(screen.queryByTestId('staff-current-assistant')).toBeNull();
+    expect(getByText('جارٍ تحميل المعلّمين…')).toBeTruthy();
     expect(
-      getByTestId('staff-reassign-open-button').props.accessibilityState.busy,
+      getByTestId('staff-reassign-open-button').props.accessibilityState
+        .disabled,
     ).toBe(true);
   });
 
@@ -109,7 +93,6 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
       <StaffReassignmentPanel
         groupId={mockGroupId}
         currentTeacher={mockCurrentTeacher}
-        currentAssistant={mockCurrentAssistant}
       />,
     );
 
@@ -124,6 +107,7 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
     fireEvent.press(open);
 
     expect(getByTestId('reassign-staff-container')).toBeTruthy();
+    expect(getByText('تأكيد التغيير')).toBeTruthy();
     expect(getByText('الشيخ علي الجديد')).toBeTruthy();
     expect(
       getByTestId('reassign-teacher-option-teacher-1').props.accessibilityState
@@ -143,10 +127,9 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
       name: 'حلقة قالون',
       gender: 'Male',
       recitation_day: 5,
-      enrollment_status: 'Open',
+
       lifecycle_state: 'Active',
       teacher: { id: 'teacher-2', full_name: 'الشيخ علي الجديد' },
-      assistant: mockCurrentAssistant,
     };
 
     const reassignSpy = jest
@@ -161,7 +144,6 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
       <StaffReassignmentPanel
         groupId={mockGroupId}
         currentTeacher={mockCurrentTeacher}
-        currentAssistant={mockCurrentAssistant}
         onReassigned={onReassignedMock}
       />,
     );
@@ -178,55 +160,6 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
 
     expect(reassignSpy).toHaveBeenCalledWith(mockGroupId, {
       teacher_id: 'teacher-2',
-    });
-    expect(onReassignedMock).toHaveBeenCalledWith(updatedGroupResponse);
-  });
-
-  it('switches to the assistant segment and submits both roles when both changed', async () => {
-    mockStaffLists();
-
-    const updatedGroupResponse: groupsApi.GroupListItemFull = {
-      id: mockGroupId,
-      name: 'حلقة قالون',
-      gender: 'Male',
-      recitation_day: 5,
-      enrollment_status: 'Open',
-      lifecycle_state: 'Active',
-      teacher: { id: 'teacher-2', full_name: 'الشيخ علي الجديد' },
-      assistant: { id: 'assistant-2', full_name: 'الأستاذ كمال الجديد' },
-    };
-
-    const reassignSpy = jest
-      .spyOn(groupsApi, 'reassignStaff')
-      .mockResolvedValueOnce({
-        data: updatedGroupResponse,
-      });
-
-    const onReassignedMock = jest.fn();
-
-    const { findByTestId, getByTestId, queryByTestId } = render(
-      <StaffReassignmentPanel
-        groupId={mockGroupId}
-        currentTeacher={mockCurrentTeacher}
-        currentAssistant={mockCurrentAssistant}
-        onReassigned={onReassignedMock}
-      />,
-    );
-
-    await openSheet(findByTestId);
-    fireEvent.press(getByTestId('reassign-teacher-option-teacher-2'));
-
-    expect(queryByTestId('reassign-assistant-option-assistant-2')).toBeNull();
-    fireEvent.press(getByTestId('reassign-staff-role-assistant'));
-    fireEvent.press(getByTestId('reassign-assistant-option-assistant-2'));
-
-    await act(async () => {
-      fireEvent.press(getByTestId('reassign-staff-save-button'));
-    });
-
-    expect(reassignSpy).toHaveBeenCalledWith(mockGroupId, {
-      teacher_id: 'teacher-2',
-      assistant_id: 'assistant-2',
     });
     expect(onReassignedMock).toHaveBeenCalledWith(updatedGroupResponse);
   });
@@ -253,7 +186,6 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
       <StaffReassignmentPanel
         groupId={mockGroupId}
         currentTeacher={mockCurrentTeacher}
-        currentAssistant={mockCurrentAssistant}
       />,
     );
 
@@ -280,7 +212,7 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
           });
         }
         return Promise.resolve({
-          data: mockAssistantsList,
+          data: [],
           pagination: NO_MORE,
         });
       });
@@ -289,7 +221,6 @@ describe('StaffReassignmentPanel (Figma SCR-29 Staff card + Reassign staff sheet
       <StaffReassignmentPanel
         groupId={mockGroupId}
         currentTeacher={mockCurrentTeacher}
-        currentAssistant={mockCurrentAssistant}
       />,
     );
 

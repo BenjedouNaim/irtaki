@@ -12,14 +12,11 @@ import { ListSurahsUseCase } from './application/list-surahs/list-surahs.use-cas
 import { HIZB_BOUNDARY_REPOSITORY } from './domain/hizb-boundary.repository.interface';
 import { HizbBoundaryRepository } from './infrastructure/hizb-boundary.repository';
 import { GetHizbBoundariesUseCase } from './application/list-hizb-boundaries/get-hizb-boundaries.use-case';
-import { UpdateCoverageUseCase } from './application/update-coverage/update-coverage.use-case';
 import { GetOwnProgressUseCase } from './application/get-own-progress/get-own-progress.use-case';
 import { GetMembershipProgressUseCase } from './application/get-membership-progress/get-membership-progress.use-case';
 import { MembershipProgressScopeGuard } from './presentation/guards/membership-progress-scope.guard';
 import { QuranController } from './presentation/quran.controller';
 import { ProgressController } from './presentation/progress.controller';
-import { CoverageReconciliationService } from './application/reconcile-coverage/coverage-reconciliation.service';
-import { CoverageReconciliationJob } from './infrastructure/jobs/coverage-reconciliation.job';
 
 import { TeacherMonitoringController } from './presentation/teacher-monitoring.controller';
 import { TeacherMonitoringUseCase } from './application/teacher-monitoring.use-case';
@@ -65,17 +62,9 @@ import { StudentActivitiesRepository } from './infrastructure/student-activities
     },
     HizbBoundaryRepository,
     GetHizbBoundariesUseCase,
-    // F-PRG-01: DS-05 coverage engine entry point (synchronously callable by SubmitDailyReportUseCase)
-    UpdateCoverageUseCase,
     GetOwnProgressUseCase,
     GetMembershipProgressUseCase,
     MembershipProgressScopeGuard,
-    // F-NOT-05 / ADR-029: the nightly coverage repair that ADR-026's
-    // two-transaction submission path makes Required. Missed when F-PRG-01
-    // was scoped; it belongs to this module, which owns the table it
-    // corrects (SA §11).
-    CoverageReconciliationService,
-    CoverageReconciliationJob,
   ],
   exports: [
     TeacherMonitoringUseCase,
@@ -85,7 +74,6 @@ import { StudentActivitiesRepository } from './infrastructure/student-activities
     SurahRepository,
     HIZB_BOUNDARY_REPOSITORY,
     HizbBoundaryRepository,
-    UpdateCoverageUseCase,
   ],
 })
 export class ProgressModule {}

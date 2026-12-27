@@ -95,7 +95,7 @@ export class PaymentRepository implements IPaymentRepository {
     membershipId: string,
   ): Promise<PaidCycleRecord[]> {
     // DB-IDX-08 `(membership_id, cycle_index)`. Soft-deleted rows are gone
-    // for every reader but the Admin recovery dump (DBD §25).
+    // for every reader but the Supervisor recovery dump (DBD §25).
     const rows = await this.paymentRecordRepo.manager.query<RawPaidCycleRow[]>(
       `SELECT p.cycle_index,
               p.paid_at::text AS paid_at

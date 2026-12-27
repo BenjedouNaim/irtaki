@@ -37,7 +37,7 @@ const CATALOGUE = [
   { code: 'N-08', is_mutable: false },
 ];
 
-const ACCOUNT_CRITICAL = ['N-03', 'N-04', 'N-08'];
+const ACCOUNT_CRITICAL = ['N-08'];
 
 describe('GET /me/notification-preferences (F-NOT-03 / API-050 Integration)', () => {
   jest.setTimeout(60000);
@@ -87,12 +87,12 @@ describe('GET /me/notification-preferences (F-NOT-03 / API-050 Integration)', ()
   }
 
   async function registerAndLogin(role: UserRole): Promise<TestActor> {
-    // Reuse the single Admin row via the password-reset trick (house pattern,
-    // DB-UQ-08: exactly one Admin system-wide).
-    if (role === UserRole.Admin) {
+    // Reuse the single Supervisor row via the password-reset trick (house pattern,
+    // DB-UQ-08: exactly one Supervisor system-wide).
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -120,19 +120,6 @@ describe('GET /me/notification-preferences (F-NOT-03 / API-050 Integration)', ()
     const login = await signInFixture(app, email);
 
     return { accessToken: login.body.access_token, userId };
-  }
-
-  async function storePreference(
-    userId: string,
-    category: string,
-    muted: boolean,
-  ): Promise<void> {
-    await dataSource.query(
-      `INSERT INTO notification_preferences (id, user_id, category, muted)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (user_id, category) DO UPDATE SET muted = EXCLUDED.muted`,
-      [uuidv7(), userId, category, muted],
-    );
   }
 
   function get(actor: TestActor) {
@@ -165,10 +152,8 @@ describe('GET /me/notification-preferences (F-NOT-03 / API-050 Integration)', ()
       expect(res.body.pagination).toBeUndefined();
 
       const rows = res.body.data as NotificationPreferenceDto[];
-      expect(rows).toHaveLength(CATALOGUE.length);
-      expect(rows.map((row) => row.category)).toEqual(
-        CATALOGUE.map((c) => c.code),
-      );
+      expect(rows).toHaveLength(1);
+      expect(rows.map((row) => row.category)).toEqual(['N-08']);
       for (const row of rows) {
         expect(Object.keys(row).sort()).toEqual([
           'category',
@@ -181,7 +166,7 @@ describe('GET /me/notification-preferences (F-NOT-03 / API-050 Integration)', ()
       }
     });
 
-    it('marks exactly N-03, N-04 and N-08 as account-critical (BR-61)', async () => {
+    it('marks only N-08 as account-critical (BR-61)', async () => {
       const student = await registerAndLogin(UserRole.Student);
 
       const res = await get(student).expect(HttpStatus.OK);
@@ -204,8 +189,7 @@ describe('GET /me/notification-preferences (F-NOT-03 / API-050 Integration)', ()
       UserRole.User,
       UserRole.Student,
       UserRole.Teacher,
-      UserRole.Assistant,
-      UserRole.Admin,
+      UserRole.Supervisor,
     ])(
       'lets a %s read its own catalogue (APIS §6.1 "Any / own")',
       async (role) => {
@@ -213,7 +197,7 @@ describe('GET /me/notification-preferences (F-NOT-03 / API-050 Integration)', ()
 
         const res = await get(actor).expect(HttpStatus.OK);
 
-        expect(res.body.data).toHaveLength(CATALOGUE.length);
+        expect(res.body.data).toHaveLength(1);
       },
     );
   });
@@ -244,46 +228,6 @@ describe('GET /me/notification-preferences (F-NOT-03 / API-050 Integration)', ()
         [student.userId],
       );
       expect(Number(stored[0].count)).toBe(0);
-    });
-  });
-
-  describe('merge with stored rows (APIQ-10)', () => {
-    it('reflects a stored mute and leaves untouched categories unmuted', async () => {
-      const student = await registerAndLogin(UserRole.Student);
-      await storePreference(student.userId, 'N-01', true);
-
-      const res = await get(student).expect(HttpStatus.OK);
-      const rows = res.body.data as NotificationPreferenceDto[];
-
-      expect(rows.find((row) => row.category === 'N-01')?.muted).toBe(true);
-      expect(
-        rows
-          .filter((row) => row.category !== 'N-01')
-          .every((row) => row.muted === false),
-      ).toBe(true);
-      // Still the FULL catalogue, not just the stored row.
-      expect(rows).toHaveLength(CATALOGUE.length);
-    });
-
-    it('reflects a stored unmute exactly like an absent row', async () => {
-      const student = await registerAndLogin(UserRole.Student);
-      await storePreference(student.userId, 'N-02', false);
-
-      const res = await get(student).expect(HttpStatus.OK);
-      const rows = res.body.data as NotificationPreferenceDto[];
-
-      expect(rows.find((row) => row.category === 'N-02')?.muted).toBe(false);
-    });
-
-    it("never shows another user's mute state", async () => {
-      const owner = await registerAndLogin(UserRole.Student);
-      const other = await registerAndLogin(UserRole.Teacher);
-      await storePreference(owner.userId, 'N-01', true);
-
-      const res = await get(other).expect(HttpStatus.OK);
-      const rows = res.body.data as NotificationPreferenceDto[];
-
-      expect(rows.every((row) => row.muted === false)).toBe(true);
     });
   });
 

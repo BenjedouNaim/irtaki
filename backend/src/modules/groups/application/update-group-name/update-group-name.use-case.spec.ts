@@ -18,16 +18,11 @@ describe('UpdateGroupNameUseCase', () => {
     name: 'حلقة قالون القديمة',
     gender: 'Male',
     recitation_day: 5,
-    enrollment_status: 'Open',
     lifecycle_state: 'Active',
     created_at: new Date('2026-08-22T10:00:00Z'),
     teacher: {
       id: '11111111-1111-1111-1111-111111111111',
       full_name: 'الشيخ محمد',
-    },
-    assistant: {
-      id: '22222222-2222-2222-2222-222222222222',
-      full_name: 'الأستاذ أحمد',
     },
   };
 
@@ -85,10 +80,8 @@ describe('UpdateGroupNameUseCase', () => {
         name: 'حلقة قالون الجديدة',
         gender: mockUpdatedRow.gender,
         recitation_day: mockUpdatedRow.recitation_day,
-        enrollment_status: mockUpdatedRow.enrollment_status,
         lifecycle_state: mockUpdatedRow.lifecycle_state,
         teacher: mockUpdatedRow.teacher,
-        assistant: mockUpdatedRow.assistant,
       },
     });
   });
