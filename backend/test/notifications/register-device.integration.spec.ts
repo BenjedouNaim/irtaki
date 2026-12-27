@@ -80,12 +80,12 @@ describe('POST /devices (F-NOT-01 / API-048 Integration)', () => {
   }
 
   async function registerAndLogin(role: UserRole): Promise<TestActor> {
-    // Reuse the single Admin row via the password-reset trick (house pattern,
-    // DB-UQ-08: exactly one Admin system-wide).
-    if (role === UserRole.Admin) {
+    // Reuse the single Supervisor row via the password-reset trick (house pattern,
+    // DB-UQ-08: exactly one Supervisor system-wide).
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -162,8 +162,7 @@ describe('POST /devices (F-NOT-01 / API-048 Integration)', () => {
       UserRole.User,
       UserRole.Student,
       UserRole.Teacher,
-      UserRole.Assistant,
-      UserRole.Admin,
+      UserRole.Supervisor,
     ])(
       'lets a %s register its own device (APIS §6.1 "Any / own")',
       async (role) => {

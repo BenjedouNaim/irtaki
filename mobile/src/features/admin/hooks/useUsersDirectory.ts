@@ -3,6 +3,7 @@ import {
   listUsers,
   ListUsersResponse,
   UserRoleName,
+  type ListUsersParams,
 } from '@/shared/api/users.client';
 import { useAuthStore } from '@/shared/auth';
 import { USERS_QUERY_KEY } from './usePromoteUserRole';
@@ -26,8 +27,14 @@ export const USERS_PAGE_SIZE = 20;
 export function usersDirectoryQueryKey(
   role: UserRoleFilter,
   userId?: string | null,
+  options?: ListUsersParams,
 ) {
-  return [...USERS_QUERY_KEY, role, userId ?? 'anonymous'] as const;
+  return [
+    ...USERS_QUERY_KEY,
+    role,
+    userId ?? 'anonymous',
+    ...(options ? [options] : []),
+  ] as const;
 }
 
 export type UsersDirectoryQueryKey = ReturnType<typeof usersDirectoryQueryKey>;
@@ -39,7 +46,10 @@ export type UsersDirectoryQueryKey = ReturnType<typeof usersDirectoryQueryKey>;
  * `has_more` is false. Pages are flattened because the screen only ever
  * wants the rows in order.
  */
-export function useUsersDirectory(role: UserRoleFilter) {
+export function useUsersDirectory(
+  role: UserRoleFilter,
+  options?: ListUsersParams,
+) {
   const userId = useAuthStore((s) => s.userId);
 
   return useInfiniteQuery<
@@ -49,9 +59,10 @@ export function useUsersDirectory(role: UserRoleFilter) {
     UsersDirectoryQueryKey,
     string | undefined
   >({
-    queryKey: usersDirectoryQueryKey(role, userId),
+    queryKey: usersDirectoryQueryKey(role, userId, options),
     queryFn: ({ pageParam }) =>
       listUsers({
+        ...options,
         ...(role === 'all' ? {} : { role }),
         limit: USERS_PAGE_SIZE,
         ...(pageParam ? { cursor: pageParam } : {}),

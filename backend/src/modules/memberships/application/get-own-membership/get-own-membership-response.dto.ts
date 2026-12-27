@@ -2,7 +2,6 @@ export interface OwnMembershipGroupDto {
   id: string;
   name: string;
   recitation_day: number;
-  enrollment_status: string;
 }
 
 export interface OwnMembershipDataDto {

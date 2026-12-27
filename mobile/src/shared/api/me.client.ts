@@ -3,6 +3,7 @@ import { Role } from '../auth/types';
 
 export interface MeResponse {
   id: string;
+  supervisor_scope?: import('../auth/types').SupervisorScope;
   role: Role;
   email: string;
   full_name: string | null;

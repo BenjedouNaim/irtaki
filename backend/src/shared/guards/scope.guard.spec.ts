@@ -1,30 +1,40 @@
-import { ExecutionContext } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { DataSource } from 'typeorm';
 import { ScopeGuard } from './scope.guard';
 
-describe('ScopeGuard', () => {
-  let guard: ScopeGuard;
-  let reflector: Reflector;
-
-  const mockContext = {
-    switchToHttp: () => ({
-      getRequest: () => ({}),
-    }),
-    getHandler: () => () => {},
-    getClass: () => class TestController {},
-  } as unknown as ExecutionContext;
-
-  beforeEach(() => {
-    reflector = new Reflector();
-    guard = new ScopeGuard(reflector);
+describe('Supervisor scope', () => {
+  const query = jest.fn();
+  const guard = new ScopeGuard(
+    { get: () => 'group' } as unknown as Reflector,
+    { query } as unknown as DataSource,
+  );
+  const id = '11111111-1111-4111-8111-111111111111';
+  function context(scope?: string) {
+    return {
+      switchToHttp: () => ({
+        getRequest: () => ({
+          user: { role: 'Supervisor', supervisorScope: scope },
+          params: { id },
+        }),
+      }),
+      getHandler: () => () => {},
+    } as unknown as ExecutionContext;
+  }
+  it('rejects absent or unknown scopes', async () => {
+    await expect(guard.canActivate(context())).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(guard.canActivate(context('All'))).rejects.toThrow(
+      ForbiddenException,
+    );
   });
-
-  it('should return true unconditionally (skeleton pass-through contract)', () => {
-    expect(guard.canActivate(mockContext)).toBe(true);
-  });
-
-  it('should return true even when initialized without Reflector', () => {
-    const unreflectedGuard = new ScopeGuard();
-    expect(unreflectedGuard.canActivate(mockContext)).toBe(true);
+  it('requires a matching group for a gender-scoped supervisor', async () => {
+    query.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id }]);
+    await expect(guard.canActivate(context('Male'))).rejects.toThrow(
+      ForbiddenException,
+    );
+    expect(query).toHaveBeenCalledWith(expect.any(String), [id, 'Male']);
+    await expect(guard.canActivate(context('Female'))).resolves.toBe(true);
   });
 });

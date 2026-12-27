@@ -1,5 +1,5 @@
 import { uuidv7 } from 'uuidv7';
-import { localDateInTimezone } from '../../reports/domain/local-date';
+import { localDateInTimezone } from '../../../shared/calendar/local-date';
 
 export interface CreateMembershipFromAcceptanceProps {
   id?: string;

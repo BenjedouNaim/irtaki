@@ -1,4 +1,4 @@
-import { ARABIC_WEEKDAYS } from '@/features/dailyReports/utils/arabicDate';
+import { ARABIC_WEEKDAYS } from '@/shared/utils/arabicDate';
 import { formatArabicDate } from '@/shared/utils/format';
 export const weekday = (date: string) =>
   ARABIC_WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay() || 7];

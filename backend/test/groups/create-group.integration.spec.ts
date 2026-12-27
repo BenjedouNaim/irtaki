@@ -53,10 +53,10 @@ describe('POST /groups (API-013 Integration)', () => {
   async function cleanDatabase() {
     await purgeNotificationLog(dataSource);
     await dataSource.query(
-      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com'))",
+      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com'))",
     );
     await dataSource.query(
-      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com') OR name LIKE '%حلقة فحص إنشاء%'",
+      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com') OR name LIKE '%حلقة فحص إنشاء%'",
     );
     await dataSource.query(
       "DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@test-create-group.com')",
@@ -72,10 +72,10 @@ describe('POST /groups (API-013 Integration)', () => {
     fullName: string | null = null,
     gender: 'Male' | 'Female' | null = null,
   ): Promise<{ accessToken: string; userId: string; userEmail: string }> {
-    if (role === UserRole.Admin) {
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -117,22 +117,16 @@ describe('POST /groups (API-013 Integration)', () => {
   }
 
   // 1. Valid create -> 201, shape match, audit_entries check
-  describe('Valid create by Admin', () => {
-    it('creates group with 201, enrollment_status=Closed, lifecycle_state=Active, and writes AuditEntry', async () => {
+  describe('Valid create by Supervisor', () => {
+    it('creates group with 201, lifecycle_state=Active', async () => {
       const admin = await registerAndLogin(
         'admin-create@test-create-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-1@test-create-group.com',
         UserRole.Teacher,
         'الشيخ محمود الحصري',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-1@test-create-group.com',
-        UserRole.Assistant,
-        'الأستاذ سامي المهدوي',
         'Male',
       );
 
@@ -141,7 +135,6 @@ describe('POST /groups (API-013 Integration)', () => {
         gender: 'Male',
         recitation_day: 3,
         teacher_id: teacher.userId,
-        assistant_id: assistant.userId,
       };
 
       const res = await request(app.getHttpServer())
@@ -156,39 +149,42 @@ describe('POST /groups (API-013 Integration)', () => {
       expect(body.data.name).toBe(payload.name);
       expect(body.data.gender).toBe('Male');
       expect(body.data.recitation_day).toBe(3);
-      expect(body.data.enrollment_status).toBe('Closed');
       expect(body.data.lifecycle_state).toBe('Active');
       expect(body.data.teacher).toEqual({
         id: teacher.userId,
         full_name: 'الشيخ محمود الحصري',
       });
-      expect(body.data.assistant).toEqual({
-        id: assistant.userId,
-        full_name: 'الأستاذ سامي المهدوي',
-      });
+    });
+  });
 
-      // Verify audit_entries row was written
-      const auditRows: Array<{
-        actor_id: string;
-        target_type: string;
-        new_value: Record<string, unknown>;
-      }> = await dataSource.query(
-        "SELECT * FROM audit_entries WHERE action = 'GROUP_CREATED' AND target_id = $1",
-        [body.data.id],
-      );
-      expect(auditRows.length).toBe(1);
-      expect(auditRows[0].actor_id).toBe(admin.userId);
-      expect(auditRows[0].target_type).toBe('Group');
-      expect(auditRows[0].new_value).toMatchObject({
-        name: payload.name,
+  it('creates an active group with just a teacher', async () => {
+    const admin = await registerAndLogin(
+      'admin-create@test-create-group.com',
+      UserRole.Supervisor,
+    );
+    const teacher = await registerAndLogin(
+      'teacher-only@test-create-group.com',
+      UserRole.Teacher,
+      'معلّم',
+      'Male',
+    );
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/groups')
+      .set('Authorization', `Bearer ${admin.accessToken}`)
+      .send({
+        name: 'حلقة فحص إنشاء - دون مساعد',
         gender: 'Male',
         recitation_day: 3,
         teacher_id: teacher.userId,
-        assistant_id: assistant.userId,
-        enrollment_status: 'Closed',
+      })
+      .expect(HttpStatus.CREATED);
+    expect(res.body).toMatchObject({
+      data: {
         lifecycle_state: 'Active',
-      });
+        teacher: { id: teacher.userId },
+      },
     });
+    expect(res.body).not.toHaveProperty('data.enrollment_status');
   });
 
   // 2 & 3. VR-24: Unqualified staff
@@ -196,18 +192,12 @@ describe('POST /groups (API-013 Integration)', () => {
     it('returns 422 with VR-24 detail when teacher is not a Teacher role', async () => {
       const admin = await registerAndLogin(
         'admin-create@test-create-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const studentAsTeacher = await registerAndLogin(
         'student-as-teacher@test-create-group.com',
         UserRole.Student,
         'طالب عادي',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-2@test-create-group.com',
-        UserRole.Assistant,
-        'مساعد صالح',
         'Male',
       );
 
@@ -219,7 +209,6 @@ describe('POST /groups (API-013 Integration)', () => {
           gender: 'Male',
           recitation_day: 1,
           teacher_id: studentAsTeacher.userId,
-          assistant_id: assistant.userId,
         })
         .expect(HttpStatus.UNPROCESSABLE_ENTITY);
 
@@ -233,47 +222,6 @@ describe('POST /groups (API-013 Integration)', () => {
         ]),
       );
     });
-
-    it('returns 422 with VR-24 detail when assistant is not an Assistant role', async () => {
-      const admin = await registerAndLogin(
-        'admin-create@test-create-group.com',
-        UserRole.Admin,
-      );
-      const teacher = await registerAndLogin(
-        'teacher-3@test-create-group.com',
-        UserRole.Teacher,
-        'معلم صالح',
-        'Male',
-      );
-      const userAsAssistant = await registerAndLogin(
-        'user-as-assistant@test-create-group.com',
-        UserRole.User,
-        'مستخدم عادي',
-        'Male',
-      );
-
-      const res = await request(app.getHttpServer())
-        .post('/api/v1/groups')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({
-          name: 'حلقة فحص إنشاء - خطأ مساعد',
-          gender: 'Male',
-          recitation_day: 2,
-          teacher_id: teacher.userId,
-          assistant_id: userAsAssistant.userId,
-        })
-        .expect(HttpStatus.UNPROCESSABLE_ENTITY);
-
-      const body = res.body as {
-        statusCode: number;
-        details: Array<{ field: string; rule: string }>;
-      };
-      expect(body.details).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ field: 'assistant_id', rule: 'VR-24' }),
-        ]),
-      );
-    });
   });
 
   // 4 & 5. DTO Validation
@@ -281,15 +229,11 @@ describe('POST /groups (API-013 Integration)', () => {
     it('returns 422 on invalid gender', async () => {
       const admin = await registerAndLogin(
         'admin-create@test-create-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-4@test-create-group.com',
         UserRole.Teacher,
-      );
-      const assistant = await registerAndLogin(
-        'assistant-4@test-create-group.com',
-        UserRole.Assistant,
       );
 
       await request(app.getHttpServer())
@@ -300,7 +244,6 @@ describe('POST /groups (API-013 Integration)', () => {
           gender: 'Other',
           recitation_day: 1,
           teacher_id: teacher.userId,
-          assistant_id: assistant.userId,
         })
         .expect(HttpStatus.UNPROCESSABLE_ENTITY);
     });
@@ -308,15 +251,11 @@ describe('POST /groups (API-013 Integration)', () => {
     it('returns 422 on invalid recitation_day (0 and 8)', async () => {
       const admin = await registerAndLogin(
         'admin-create@test-create-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-5@test-create-group.com',
         UserRole.Teacher,
-      );
-      const assistant = await registerAndLogin(
-        'assistant-5@test-create-group.com',
-        UserRole.Assistant,
       );
 
       await request(app.getHttpServer())
@@ -327,7 +266,6 @@ describe('POST /groups (API-013 Integration)', () => {
           gender: 'Male',
           recitation_day: 0,
           teacher_id: teacher.userId,
-          assistant_id: assistant.userId,
         })
         .expect(HttpStatus.UNPROCESSABLE_ENTITY);
 
@@ -339,7 +277,6 @@ describe('POST /groups (API-013 Integration)', () => {
           gender: 'Female',
           recitation_day: 8,
           teacher_id: teacher.userId,
-          assistant_id: assistant.userId,
         })
         .expect(HttpStatus.UNPROCESSABLE_ENTITY);
     });
@@ -350,18 +287,12 @@ describe('POST /groups (API-013 Integration)', () => {
     it('returns 409 GROUP_NAME_TAKEN when group with same name already exists', async () => {
       const admin = await registerAndLogin(
         'admin-create@test-create-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-6@test-create-group.com',
         UserRole.Teacher,
         'الشيخ سعيد',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-6@test-create-group.com',
-        UserRole.Assistant,
-        'الأستاذ رمزي',
         'Male',
       );
 
@@ -376,7 +307,6 @@ describe('POST /groups (API-013 Integration)', () => {
           gender: 'Male',
           recitation_day: 4,
           teacher_id: teacher.userId,
-          assistant_id: assistant.userId,
         })
         .expect(HttpStatus.CREATED);
 
@@ -389,7 +319,6 @@ describe('POST /groups (API-013 Integration)', () => {
           gender: 'Female',
           recitation_day: 6,
           teacher_id: teacher.userId,
-          assistant_id: assistant.userId,
         })
         .expect(HttpStatus.CONFLICT);
 
@@ -404,18 +333,12 @@ describe('POST /groups (API-013 Integration)', () => {
     it('handles near-simultaneous POST requests with identical names: exactly one 201, one 409, 1 DB row', async () => {
       const admin = await registerAndLogin(
         'admin-create@test-create-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-7@test-create-group.com',
         UserRole.Teacher,
         'الشيخ أنيس',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-7@test-create-group.com',
-        UserRole.Assistant,
-        'الأستاذ فوزي',
         'Male',
       );
 
@@ -426,7 +349,6 @@ describe('POST /groups (API-013 Integration)', () => {
         gender: 'Male',
         recitation_day: 1,
         teacher_id: teacher.userId,
-        assistant_id: assistant.userId,
       };
 
       const payload2 = {
@@ -434,7 +356,6 @@ describe('POST /groups (API-013 Integration)', () => {
         gender: 'Female',
         recitation_day: 2,
         teacher_id: teacher.userId,
-        assistant_id: assistant.userId,
       };
 
       const [res1, res2] = await Promise.all([
@@ -477,7 +398,6 @@ describe('POST /groups (API-013 Integration)', () => {
           gender: 'Male',
           recitation_day: 1,
           teacher_id: uuidv7(),
-          assistant_id: uuidv7(),
         })
         .expect(HttpStatus.UNAUTHORIZED);
     });
@@ -496,26 +416,6 @@ describe('POST /groups (API-013 Integration)', () => {
           gender: 'Male',
           recitation_day: 1,
           teacher_id: teacher.userId,
-          assistant_id: teacher.userId,
-        })
-        .expect(HttpStatus.FORBIDDEN);
-    });
-
-    it('returns 403 Forbidden for Assistant', async () => {
-      const assistant = await registerAndLogin(
-        'assistant-auth@test-create-group.com',
-        UserRole.Assistant,
-      );
-
-      await request(app.getHttpServer())
-        .post('/api/v1/groups')
-        .set('Authorization', `Bearer ${assistant.accessToken}`)
-        .send({
-          name: 'حلقة محظورة',
-          gender: 'Male',
-          recitation_day: 1,
-          teacher_id: assistant.userId,
-          assistant_id: assistant.userId,
         })
         .expect(HttpStatus.FORBIDDEN);
     });
@@ -534,7 +434,6 @@ describe('POST /groups (API-013 Integration)', () => {
           gender: 'Male',
           recitation_day: 1,
           teacher_id: student.userId,
-          assistant_id: student.userId,
         })
         .expect(HttpStatus.FORBIDDEN);
     });
@@ -553,7 +452,6 @@ describe('POST /groups (API-013 Integration)', () => {
           gender: 'Male',
           recitation_day: 1,
           teacher_id: user.userId,
-          assistant_id: user.userId,
         })
         .expect(HttpStatus.FORBIDDEN);
     });

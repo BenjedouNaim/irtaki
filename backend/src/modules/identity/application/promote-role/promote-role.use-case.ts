@@ -7,7 +7,11 @@ import {
 } from '@nestjs/common';
 import { USER_REPOSITORY } from '../../domain/user.repository.interface';
 import type { IUserRepository } from '../../domain/user.repository.interface';
-import { PromotionTargetRole } from '../../domain/user-role.enum';
+import {
+  PromotionTargetRole,
+  SupervisorScope,
+  UserRole,
+} from '../../domain/user-role.enum';
 import {
   InvalidPromotionTargetRoleError,
   SourceRoleNotUserError,
@@ -18,14 +22,6 @@ import { PromoteRoleResponseDto } from './promote-role-response.dto';
 const USER_ID_SHAPE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * UC-17 — `PATCH /users/{id}/role` (API-052, TS §12/§13).
- *
- * Promotion only: the target must currently hold exactly `role = User`
- * (BR-R03), which is the reason no Teacher/Assistant/Student/Admin can be
- * demoted or reassigned through this endpoint (ISS-03). The Admin can never
- * be the target of their own promotion (FR-ADMIN-02).
- */
 @Injectable()
 export class PromoteRoleUseCase {
   constructor(
@@ -37,13 +33,15 @@ export class PromoteRoleUseCase {
     callerId: string,
     targetUserId: string,
     role: PromotionTargetRole,
+    callerScope?: SupervisorScope,
+    targetScope?: SupervisorScope,
   ): Promise<PromoteRoleResponseDto> {
     if (!USER_ID_SHAPE.test(targetUserId)) {
       throw this.notFound();
     }
 
     // A uuid is case-insensitive: Postgres resolves `018F…` and `018f…` to the
-    // same row, so the self-guard has to as well, or an Admin passing their own
+    // same row, so the self-guard has to as well, or an Supervisor passing their own
     // id in upper-case hex would fall through to `422 SOURCE_ROLE_NOT_USER`
     // instead of the `403 CANNOT_PROMOTE_SELF` APIS §10.13 mandates.
     if (targetUserId.toLowerCase() === callerId.toLowerCase()) {
@@ -54,13 +52,20 @@ export class PromoteRoleUseCase {
       });
     }
 
+    if (role === UserRole.Supervisor && callerScope !== 'Both')
+      throw new ForbiddenException();
     const user = await this.userRepository.findById(targetUserId);
+    if (callerScope && callerScope !== 'Both' && user?.gender !== callerScope)
+      throw new ForbiddenException();
     if (!user) {
       throw this.notFound();
     }
 
+    if (user.role === UserRole.Supervisor && callerScope !== 'Both')
+      throw new ForbiddenException();
+    const previousRole = user.role;
     try {
-      user.promoteTo(role);
+      user.promoteTo(role, targetScope);
     } catch (err) {
       if (err instanceof SourceRoleNotUserError) {
         throw this.sourceRoleNotUser(err.message);
@@ -89,9 +94,11 @@ export class PromoteRoleUseCase {
     const promoted = await this.userRepository.promoteFromUserRole(
       user.id,
       role,
+      user.supervisorScope ?? undefined,
+      previousRole,
     );
     if (!promoted) {
-      // The row stopped being `role = User` between the read and the write.
+      // The account changed between the read and the write.
       throw this.sourceRoleNotUser();
     }
 
@@ -101,6 +108,7 @@ export class PromoteRoleUseCase {
         email: user.email,
         full_name: user.fullName ?? null,
         role: user.role,
+        ...(user.supervisorScope && { supervisor_scope: user.supervisorScope }),
       },
     };
   }

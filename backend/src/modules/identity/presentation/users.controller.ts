@@ -1,3 +1,4 @@
+import type { SupervisorScope } from '../domain/user-role.enum';
 import {
   Body,
   Controller,
@@ -22,6 +23,7 @@ interface AuthenticatedRequest extends Request {
     id: string;
     email: string;
     role: string;
+    supervisorScope?: SupervisorScope;
   };
 }
 
@@ -32,21 +34,28 @@ export class UsersController {
     private readonly promoteRoleUseCase: PromoteRoleUseCase,
   ) {}
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Supervisor)
   @Get()
   async listUsers(
+    @Req() req: AuthenticatedRequest,
     @Query() query: ListUsersQueryDto,
   ): Promise<ListUsersResponseDto> {
-    return this.listUsersUseCase.execute(query);
+    return this.listUsersUseCase.execute(query, req.user.supervisorScope);
   }
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Supervisor)
   @Patch(':id/role')
   async promoteRole(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() body: PromoteRoleDto,
   ): Promise<PromoteRoleResponseDto> {
-    return this.promoteRoleUseCase.execute(req.user.id, id, body.role);
+    return this.promoteRoleUseCase.execute(
+      req.user.id,
+      id,
+      body.role,
+      req.user.supervisorScope,
+      body.supervisor_scope,
+    );
   }
 }

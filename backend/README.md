@@ -24,7 +24,17 @@ existing production/development data set. This removes `auth_tokens`,
 `password_hash` and `must_change_password`. Do not reuse the old JWT or Mailgun
 configuration.
 
-### Initial reference data and Admin
+### Supervisor migration
+
+Deploy the role change together with the matching client. The former Admin becomes
+a Supervisor with scope `Both`. Resolve any remaining Assistant accounts before
+running the migration. The migration stops if one exists. Group assignments now
+require only a teacher. After migration, supervisors with scope `Both` can promote
+an onboarded User to Supervisor with an explicit `Male`, `Female` or `Both` scope.
+Gender-specific supervisors see matching groups and users, including users without
+a group. Accounts without a recorded gender are visible only to `Both`.
+
+### Initial reference data and supervisor
 
 After migrating the fresh database, seed only the notification categories and
 Quran reference data (no fixture accounts):
@@ -47,10 +57,10 @@ node dist/seed/provision-admin.js <firebase-uid>
 ```
 
 This verifies that the Firebase account is enabled and Google-backed, and
-provisions the single Admin at installation. If the account has already signed
-into Irtaki, its local role must still be User. A different existing Admin
+provisions the first supervisor with scope `Both` at installation. If the account has already signed
+into Irtaki, its local role must still be User. A different existing supervisor
 causes the operation to refuse. Never run the development fixture seed against
-production. Firebase console IAM access does not confer application Admin access.
+production. Firebase console IAM access does not confer application supervisor access.
 
 ## Onboarding (existing students and registrations)
 
@@ -101,8 +111,8 @@ No local `.env` files or real Firebase credentials are supplied by this change.
 
 ## Notification contract
 
-The eight existing N-01…N-08 events, schedules, recipients, preferences, and
-suppression rules are unchanged. Application data remains exactly
+Only membership removal (N-08) is dispatched. It cannot be muted.
+Historical notification records are retained. Application data remains exactly
 `{eventType, resourceId}`. The user approved a generic Arabic title/body in the
 FCM notification envelope on 2026-11-01, allowing the OS to display alerts while
 the app is closed. It never includes a name, report, score, metric, or amount.
@@ -207,8 +217,7 @@ use is still yours to supply:
 # create a database dedicated to the suite (postgres from docker-compose.yml)
 $ docker compose exec postgres psql -U irtaki -d postgres -c "CREATE DATABASE irtaki_test;"
 
-# migrate it, then seed it — most suites borrow the seeded Admin rather than
-# registering their own, because DB-UQ-08 admits one Admin system-wide
+# migrate it, then seed it — most suites borrow the seeded supervisor with scope Both
 $ NODE_ENV=test DB_NAME=irtaki_test npm run migration:run
 $ NODE_ENV=test DB_NAME=irtaki_test npm run seed
 

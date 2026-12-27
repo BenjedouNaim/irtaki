@@ -22,10 +22,18 @@ import {
 } from 'class-validator';
 import type { Request } from 'express';
 import { Roles } from '../../../shared';
-import { UserRole } from '../../identity/domain/user-role.enum';
+import {
+  UserRole,
+  type SupervisorScope,
+} from '../../identity/domain/user-role.enum';
 import { TeacherMonitoringUseCase } from '../application/teacher-monitoring.use-case';
 interface AuthRequest extends Request {
-  user: { id: string };
+  user: { id: string; role: UserRole; supervisorScope?: SupervisorScope };
+}
+function viewer(req: AuthRequest) {
+  if (req.user.role !== UserRole.Supervisor) return req.user.id;
+  if (!req.user.supervisorScope) throw new NotFoundException();
+  return { scope: req.user.supervisorScope };
 }
 class AttendanceMarkDto {
   @IsUUID()
@@ -56,7 +64,7 @@ function uuid(id: string) {
   return id;
 }
 @Controller()
-@Roles(UserRole.Teacher)
+@Roles(UserRole.Teacher, UserRole.Supervisor)
 export class TeacherMonitoringController {
   constructor(private readonly monitoring: TeacherMonitoringUseCase) {}
   @Get('groups/:id/activities') group(
@@ -64,16 +72,18 @@ export class TeacherMonitoringController {
     @Param('id') id: string,
     @Query('week_offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
   ) {
-    return this.monitoring.group(req.user.id, uuid(id), offset);
+    return this.monitoring.group(viewer(req), uuid(id), offset);
   }
   @Get('groups/:id/attendance') attendance(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Query('week_offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
   ) {
-    return this.monitoring.attendance(req.user.id, uuid(id), offset);
+    return this.monitoring.attendance(viewer(req), uuid(id), offset);
   }
-  @Put('groups/:id/attendance') saveAttendance(
+  @Roles(UserRole.Teacher)
+  @Put('groups/:id/attendance')
+  saveAttendance(
     @Req() req: AuthRequest,
     @Param('id') id: string,
     @Body() dto: SaveAttendanceDto,
@@ -90,6 +100,6 @@ export class TeacherMonitoringController {
     @Param('id') id: string,
     @Query('week_offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
   ) {
-    return this.monitoring.student(req.user.id, uuid(id), offset);
+    return this.monitoring.student(viewer(req), uuid(id), offset);
   }
 }

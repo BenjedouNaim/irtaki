@@ -40,7 +40,6 @@ describe('GetGroupPaymentLedgerUseCase (F-PAY-02 / API-046)', () => {
       createPaidCycle: jest.fn(),
     };
     groupPaymentScope = {
-      isGroupOfAssistant: jest.fn(),
       groupExists: jest.fn().mockResolvedValue(true),
     };
     useCase = new GetGroupPaymentLedgerUseCase(
@@ -215,7 +214,7 @@ describe('GetGroupPaymentLedgerUseCase (F-PAY-02 / API-046)', () => {
     expect(groupPaymentScope.groupExists).toHaveBeenCalledWith(groupId);
   });
 
-  it('throws 404 NOT_FOUND when the group genuinely does not exist (the Admin path, APIS §9.6)', async () => {
+  it('throws 404 NOT_FOUND when the group genuinely does not exist (the Supervisor path, APIS §9.6)', async () => {
     paymentRepository.findGroupLedgerContextsByGroupId.mockResolvedValue([]);
     groupPaymentScope.groupExists.mockResolvedValue(false);
 

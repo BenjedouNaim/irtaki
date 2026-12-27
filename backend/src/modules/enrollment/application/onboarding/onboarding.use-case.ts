@@ -1,3 +1,5 @@
+import type { SupervisorScope } from '../../../identity/domain/user-role.enum';
+import { CoverageSet } from '../../../progress/domain/coverage-set';
 import {
   Inject,
   Injectable,
@@ -40,6 +42,50 @@ export class OnboardingUseCase {
     private readonly hizbs: IHizbBoundaryRepository,
   ) {}
 
+  async review(id: string, scope: SupervisorScope) {
+    const [row, surahs] = await Promise.all([
+      this.registrations.review(id, scope),
+      this.surahs.findAll(),
+    ]);
+    const describe = (raw: string) =>
+      parseCoverage(raw).map(([a, b]) => {
+        const { start, end } = AyahRange.fromOrdinals(a, b, surahs);
+        const label = (pos: AyahPosition) =>
+          surahs.find((s) => s.number === pos.surah)?.nameAr + ' ' + pos.ayah;
+        return label(start) + ' – ' + label(end);
+      });
+    return {
+      ...row,
+      old_coverage: describe(row.old_coverage),
+      program_coverage: describe(row.program_coverage),
+    };
+  }
+  async place(
+    id: string,
+    scope: SupervisorScope,
+    group: string,
+    from: string | null,
+  ) {
+    const [surahs, hizbs] = await Promise.all([
+      this.surahs.findAll(),
+      this.hizbs.findAll(),
+    ]);
+    return this.registrations.place(
+      id,
+      scope,
+      group,
+      from,
+      (raw) =>
+        CoverageSet.fromRanges(
+          parseCoverage(raw).map(([a, b]) =>
+            AyahRange.fromOrdinals(a, b, surahs),
+          ),
+        ),
+      hizbs.map((h) =>
+        AyahRange.fromOrdinals(h.startOrdinal, h.endOrdinal, surahs),
+      ),
+    );
+  }
   async status(userId: string) {
     return { completed: await this.registrations.isCompleted(userId) };
   }
@@ -119,4 +165,11 @@ export class OnboardingUseCase {
       message,
     });
   }
+}
+
+function parseCoverage(raw: string): [number, number][] {
+  return [...raw.matchAll(/\[(\d+),(\d+)\)/g)].map((m) => [
+    Number(m[1]),
+    Number(m[2]) - 1,
+  ]);
 }

@@ -64,7 +64,12 @@ export default function RootLayout() {
   useEffect(
     () =>
       useAuthStore.subscribe((next, previous) => {
-        if (next.userId !== previous.userId) queryClient.clear();
+        if (
+          next.userId !== previous.userId ||
+          next.role !== previous.role ||
+          next.supervisorScope !== previous.supervisorScope
+        )
+          queryClient.clear();
       }),
     [],
   );
@@ -80,7 +85,14 @@ export default function RootLayout() {
             skipAuth: true,
             headers: { Authorization: `Bearer ${token}` },
           });
-          useAuthStore.getState().setSession(token, me.role, me.id);
+          useAuthStore
+            .getState()
+            .setSession(
+              token,
+              me.role,
+              me.id,
+              ...(me.supervisor_scope ? [me.supervisor_scope] : []),
+            );
         }
       } catch {
         // Not authenticated

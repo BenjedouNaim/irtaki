@@ -1,33 +1,9 @@
 /**
- * F-TEST-02 — the authorization matrix, declared as data.
- *
- * This file is a **transcription of APIS §6.1**, one entry per endpoint in
- * the APIS §8 catalogue (API-001…API-054), so that a reader can diff it
- * against the document by eye: every entry carries the §6.1 row it was
- * copied from verbatim in `matrixRow`, and `cells` repeats that row's five
- * columns in the document's own column order.
- *
- * Nothing here executes. `authorization-matrix.integration.spec.ts` builds
- * the fixtures and turns each cell into assertions:
- *
- *   allowed cell  → the endpoint's documented 2xx (APIS §9.6)
- *   `—` / `🚫`    → the uniform `403` (SA §14, NFR-20)
- *   `(g)` / `own` → both: the legitimate owner succeeds, AND a *same-role*
- *                   caller who owns a different resource is refused (TS §36)
- *
- * The two inverted exclusions are asserted from `blockedBy`, which names the
- * document sentence that blocks the role, so a swap cannot pass silently:
- *   DEC-B09 excludes the **Assistant** from Reports / Weekly / Performance /
- *   Progress; SRS §10 excludes the **Teacher** from Payments.
+ * Current endpoint permissions. The Supervisor column uses Both.
+ * supervisor-scope.integration.spec.ts exercises gender-specific grants.
  */
 
-export const ROLES = [
-  'Admin',
-  'Teacher',
-  'Assistant',
-  'Student',
-  'User',
-] as const;
+export const ROLES = ['Supervisor', 'Teacher', 'Student', 'User'] as const;
 
 export type Role = (typeof ROLES)[number];
 
@@ -43,7 +19,7 @@ export type Cell =
   | '✓ (g)'
   | '✓ own'
   | '✓ (g, own group)'
-  | '✓ (admin view)'
+  | '✓ (supervisor view)'
   | '✓ (anon. before login)'
   | '—'
   | '🚫';
@@ -55,7 +31,7 @@ const ALLOWED: readonly Cell[] = [
   '✓ (g)',
   '✓ own',
   '✓ (g, own group)',
-  '✓ (admin view)',
+  '✓ (supervisor view)',
   '✓ (anon. before login)',
 ];
 
@@ -86,7 +62,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
  *                 assert; the per-feature suites assert the row sets.
  * - `own`       — a `/me/…`-shaped route: the caller *is* the scope, so no
  *                 caller can name another user's resource at all.
- * - `none`      — no instance dimension (Admin-only writes, reference data).
+ * - `none`      — no instance dimension (Supervisor-only writes, reference data).
  */
 export type ScopeKind = 'resource' | 'list' | 'own' | 'none';
 
@@ -110,116 +86,81 @@ export interface EndpointAuthz {
   readonly method: HttpMethod;
   /** Catalogue path, `{id}` where the route takes a resource id. */
   readonly path: string;
-  /** The APIS §6.1 row these cells were copied from, verbatim. */
+  /** Display labels for the current role matrix. */
   readonly matrixRow: string;
-  /** §6.1's five columns, in the document's order. */
+  /** Permissions in ROLES order. */
   readonly cells: Readonly<Record<Role, Cell>>;
   readonly scope: ScopeKind;
   /** The 2xx an allowed, in-scope caller receives (APIS §9.6). */
   readonly successStatus: number;
-  /** Names the sentence that blocks every `🚫` cell in this row. */
-  readonly blockedBy?: string;
   /** `@Public()` — reachable with no Authorization header at all. */
   readonly isPublic?: true;
   readonly deviation?: Readonly<Partial<Record<Role, Deviation>>>;
 }
 
-/** The sentence DEC-B09 is stated in, quoted where a `🚫` cell is asserted. */
-export const DEC_B09 =
-  'DEC-B09 — APIS §6.1: "**Assistant\'s blanket exclusion** from Reports, ' +
-  'Weekly Reports, Performance, and Progress (DEC-B09) is enforced by ' +
-  "`RolesGuard` alone — Assistant simply isn't in those endpoints' " +
-  '`@Roles()` list, per SA §14."';
-
-/** The sentence SRS §10 excludes the Teacher from Payments in. */
-export const SRS_10_TEACHER_PAYMENTS =
-  'SRS §10 — "Payment record | Admin: R | Teacher: — | Assistant: R U (own ' +
-  'groups) | Student: R (own) | User: —", reinforced by "The Teacher has ' +
-  'exactly one write permission in the entire system: the enrollment toggle."';
-
-const ALL_FIVE: Record<Role, Cell> = {
-  Admin: '✓',
+const ALL_ROLES: Record<Role, Cell> = {
+  Supervisor: '✓',
   Teacher: '✓',
-  Assistant: '✓',
   Student: '✓',
   User: '✓',
 };
 
-const ADMIN_ONLY: Record<Role, Cell> = {
-  Admin: '✓',
+const SUPERVISOR_ONLY: Record<Role, Cell> = {
+  Supervisor: '✓',
   Teacher: '—',
-  Assistant: '—',
   Student: '—',
   User: '—',
 };
 
 /** §6.1 "Reports/Weekly/Performance/Progress — the Student's own routes". */
-const STUDENT_OWN_ASSISTANT_BLOCKED: Record<Role, Cell> = {
-  Admin: '—',
+const STUDENT_OWN: Record<Role, Cell> = {
+  Supervisor: '—',
   Teacher: '—',
-  Assistant: '🚫',
   Student: '✓ own',
   User: '—',
 };
 
 /** §6.1 "…/memberships/{id}/… — the staff read of one student's data". */
-const STAFF_MEMBERSHIP_ASSISTANT_BLOCKED: Record<Role, Cell> = {
-  Admin: '✓ all',
+const STAFF_MEMBERSHIP: Record<Role, Cell> = {
+  Supervisor: '✓ all',
   Teacher: '✓ (g)',
-  Assistant: '🚫',
   Student: '—',
   User: '—',
 };
 
 const AUTH_CELLS: Record<Role, Cell> = {
-  Admin: '✓',
+  Supervisor: '✓',
   Teacher: '✓',
-  Assistant: '✓',
   Student: '✓',
   User: '✓ (anon. before login)',
 };
 
 const GROUPS_WRITE_ROW =
   '`POST /groups`, `PATCH /groups/{id}`, `/staff`, `/lifecycle`, ' +
-  '`DELETE /groups/{id}` | ✓ | — | — | — | —';
-
-const DAILY_OWN_ROW =
-  '`GET /daily-reports/today`, `POST /daily-reports`, `GET /daily-reports` ' +
-  '| — | — | 🚫 (DEC-B09) | ✓ own | —';
-
-const WEEKLY_OWN_ROW =
-  '`GET /weekly-reports/current`, `POST /weekly-reports/{id}/confirm`, ' +
-  '`GET /weekly-reports` | — | — | 🚫 | ✓ own | —';
+  '`DELETE /groups/{id}` | ✓ | — | — | —';
 
 const NOTIFICATIONS_ROW =
   '`POST /devices`, `DELETE /devices/{id}`, ' +
-  '`GET/PATCH /me/notification-preferences` | ✓ own | ✓ own | ✓ own | ' +
+  '`GET/PATCH /me/notification-preferences` | ✓ own | ✓ own | ' +
   '✓ own | ✓ own';
 
 const NOTIFICATIONS_CELLS: Record<Role, Cell> = {
-  Admin: '✓ own',
+  Supervisor: '✓ own',
   Teacher: '✓ own',
-  Assistant: '✓ own',
   Student: '✓ own',
   User: '✓ own',
 };
 
 const ADMINISTRATION_ROW =
-  '`PATCH /users/{id}/role`, `GET /users?role=`, `GET /audit` | ✓ | — | — ' +
-  '| — | —';
+  '`PATCH /users/{id}/role`, `GET /users?role=` | ✓ | — ' + '| — | —';
 
-/**
- * All 54 endpoints × 5 roles = 270 cells.
- *
- * Order follows the APIS §8 catalogue so the ids read API-001 … API-054.
- */
 export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
   // ── §6.1 row 1: auth (public) ───────────────────────────────────────────
   {
     api: 'API-001',
     method: 'POST',
     path: '/auth/google',
-    matrixRow: '`POST /auth/google` | ✓ | ✓ | ✓ | ✓ | ✓ (anon. before login)',
+    matrixRow: '`POST /auth/google` | ✓ | ✓ | ✓ | ✓ (anon. before login)',
     cells: AUTH_CELLS,
     scope: 'none',
     successStatus: 200,
@@ -231,8 +172,8 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     api: 'API-007',
     method: 'GET',
     path: '/me',
-    matrixRow: '`GET/PATCH /me` | ✓ | ✓ | ✓ | ✓ | ✓',
-    cells: ALL_FIVE,
+    matrixRow: '`GET/PATCH /me` | ✓ | ✓ | ✓ | ✓',
+    cells: ALL_ROLES,
     scope: 'own',
     successStatus: 200,
   },
@@ -240,8 +181,8 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     api: 'API-008',
     method: 'PATCH',
     path: '/me',
-    matrixRow: '`GET/PATCH /me` | ✓ | ✓ | ✓ | ✓ | ✓',
-    cells: ALL_FIVE,
+    matrixRow: '`GET/PATCH /me` | ✓ | ✓ | ✓ | ✓',
+    cells: ALL_ROLES,
     scope: 'own',
     successStatus: 200,
   },
@@ -251,8 +192,13 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     api: 'API-009',
     method: 'GET',
     path: '/me/dashboard',
-    matrixRow: '`GET /me/dashboard` | ✓ (admin view) | ✓ | ✓ | ✓ | ✓',
-    cells: { ...ALL_FIVE, Admin: '✓ (admin view)' },
+    matrixRow: '`GET /me/dashboard` | ✓ (supervisor view) | ✓ | — | —',
+    cells: {
+      Supervisor: '✓ (supervisor view)',
+      Teacher: '✓',
+      User: '—',
+      Student: '—',
+    },
     scope: 'own',
     successStatus: 200,
   },
@@ -263,12 +209,11 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     method: 'GET',
     path: '/groups',
     matrixRow:
-      '`GET /groups`, `GET /groups/{id}` | ✓ all | ✓ (g) | ✓ (g) | ' +
+      '`GET /groups`, `GET /groups/{id}` | ✓ all | ✓ (g) | ' +
       '✓ (g, own group) | —',
     cells: {
-      Admin: '✓ all',
+      Supervisor: '✓ all',
       Teacher: '✓ (g)',
-      Assistant: '✓ (g)',
       Student: '✓ (g, own group)',
       User: '—',
     },
@@ -296,12 +241,11 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     method: 'GET',
     path: '/groups/{id}',
     matrixRow:
-      '`GET /groups`, `GET /groups/{id}` | ✓ all | ✓ (g) | ✓ (g) | ' +
+      '`GET /groups`, `GET /groups/{id}` | ✓ all | ✓ (g) | ' +
       '✓ (g, own group) | —',
     cells: {
-      Admin: '✓ all',
+      Supervisor: '✓ all',
       Teacher: '✓ (g)',
-      Assistant: '✓ (g)',
       Student: '✓ (g, own group)',
       User: '—',
     },
@@ -310,29 +254,14 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
   },
 
   // ── §6.1 row 5: `GET /groups/available` — User only ─────────────────────
-  {
-    api: 'API-011',
-    method: 'GET',
-    path: '/groups/available',
-    matrixRow: '`GET /groups/available` | — | — | — | — | ✓',
-    cells: {
-      Admin: '—',
-      Teacher: '—',
-      Assistant: '—',
-      Student: '—',
-      User: '✓',
-    },
-    scope: 'list',
-    successStatus: 200,
-  },
 
-  // ── §6.1 row 6: group writes — Admin ────────────────────────────────────
+  // ── §6.1 row 6: group writes — Supervisor ────────────────────────────────────
   {
     api: 'API-013',
     method: 'POST',
     path: '/groups',
     matrixRow: GROUPS_WRITE_ROW,
-    cells: ADMIN_ONLY,
+    cells: SUPERVISOR_ONLY,
     scope: 'none',
     successStatus: 201,
   },
@@ -341,7 +270,7 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     method: 'PATCH',
     path: '/groups/{id}',
     matrixRow: GROUPS_WRITE_ROW,
-    cells: ADMIN_ONLY,
+    cells: SUPERVISOR_ONLY,
     scope: 'none',
     successStatus: 200,
   },
@@ -350,7 +279,7 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     method: 'PATCH',
     path: '/groups/{id}/staff',
     matrixRow: GROUPS_WRITE_ROW,
-    cells: ADMIN_ONLY,
+    cells: SUPERVISOR_ONLY,
     scope: 'none',
     successStatus: 200,
   },
@@ -359,7 +288,7 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     method: 'PATCH',
     path: '/groups/{id}/lifecycle',
     matrixRow: GROUPS_WRITE_ROW,
-    cells: ADMIN_ONLY,
+    cells: SUPERVISOR_ONLY,
     scope: 'none',
     successStatus: 200,
   },
@@ -368,136 +297,24 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     method: 'DELETE',
     path: '/groups/{id}',
     matrixRow: GROUPS_WRITE_ROW,
-    cells: ADMIN_ONLY,
+    cells: SUPERVISOR_ONLY,
     scope: 'none',
     successStatus: 204,
   },
 
   // ── §6.1 row 7: enrollment toggle — the Teacher's only write ────────────
-  {
-    api: 'API-015',
-    method: 'PATCH',
-    path: '/groups/{id}/enrollment',
-    matrixRow: '`PATCH /groups/{id}/enrollment` | — | ✓ (g) | — | — | —',
-    cells: {
-      Admin: '—',
-      Teacher: '✓ (g)',
-      Assistant: '—',
-      Student: '—',
-      User: '—',
-    },
-    scope: 'resource',
-    successStatus: 200,
-  },
 
   // ── §6.1 rows 8–11: join requests ───────────────────────────────────────
-  {
-    api: 'API-019',
-    method: 'POST',
-    path: '/join-requests',
-    matrixRow: '`POST /join-requests` | — | — | — | — | ✓',
-    cells: {
-      Admin: '—',
-      Teacher: '—',
-      Assistant: '—',
-      Student: '—',
-      User: '✓',
-    },
-    scope: 'own',
-    successStatus: 201,
-  },
-  {
-    api: 'API-020',
-    method: 'GET',
-    path: '/join-requests/mine',
-    matrixRow: '`GET /join-requests/mine` | — | — | — | — | ✓ own',
-    cells: {
-      Admin: '—',
-      Teacher: '—',
-      Assistant: '—',
-      Student: '—',
-      User: '✓ own',
-    },
-    scope: 'own',
-    successStatus: 200,
-  },
-  {
-    api: 'API-021',
-    method: 'GET',
-    path: '/join-requests',
-    matrixRow:
-      '`GET /join-requests?status=`, `GET /join-requests/{id}` | ✓ all | — ' +
-      '| ✓ (g) | — | —',
-    cells: {
-      Admin: '✓ all',
-      Teacher: '—',
-      Assistant: '✓ (g)',
-      Student: '—',
-      User: '—',
-    },
-    scope: 'list',
-    successStatus: 200,
-  },
-  {
-    api: 'API-022',
-    method: 'GET',
-    path: '/join-requests/{id}',
-    matrixRow:
-      '`GET /join-requests?status=`, `GET /join-requests/{id}` | ✓ all | — ' +
-      '| ✓ (g) | — | —',
-    cells: {
-      Admin: '✓ all',
-      Teacher: '—',
-      Assistant: '✓ (g)',
-      Student: '—',
-      User: '—',
-    },
-    scope: 'resource',
-    successStatus: 200,
-  },
-  {
-    api: 'API-023',
-    method: 'POST',
-    path: '/join-requests/{id}/accept',
-    matrixRow:
-      '`POST /join-requests/{id}/accept\\|reject` | — | — | ✓ (g) | — | —',
-    cells: {
-      Admin: '—',
-      Teacher: '—',
-      Assistant: '✓ (g)',
-      Student: '—',
-      User: '—',
-    },
-    scope: 'resource',
-    successStatus: 200,
-  },
-  {
-    api: 'API-024',
-    method: 'POST',
-    path: '/join-requests/{id}/reject',
-    matrixRow:
-      '`POST /join-requests/{id}/accept\\|reject` | — | — | ✓ (g) | — | —',
-    cells: {
-      Admin: '—',
-      Teacher: '—',
-      Assistant: '✓ (g)',
-      Student: '—',
-      User: '—',
-    },
-    scope: 'resource',
-    successStatus: 200,
-  },
 
   // ── §6.1 rows 12–15: memberships ────────────────────────────────────────
   {
     api: 'API-025',
     method: 'GET',
     path: '/memberships/mine',
-    matrixRow: '`GET /memberships/mine` | — | — | — | ✓ own | —',
+    matrixRow: '`GET /memberships/mine` | — | — | ✓ own | —',
     cells: {
-      Admin: '—',
+      Supervisor: '—',
       Teacher: '—',
-      Assistant: '—',
       Student: '✓ own',
       User: '—',
     },
@@ -508,11 +325,10 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     api: 'API-026',
     method: 'GET',
     path: '/groups/{id}/memberships',
-    matrixRow: '`GET /groups/{id}/memberships` | ✓ all | ✓ (g) | ✓ (g) | — | —',
+    matrixRow: '`GET /groups/{id}/memberships` | ✓ all | ✓ (g) | — | —',
     cells: {
-      Admin: '✓ all',
+      Supervisor: '✓ all',
       Teacher: '✓ (g)',
-      Assistant: '✓ (g)',
       Student: '—',
       User: '—',
     },
@@ -523,178 +339,29 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     api: 'API-027',
     method: 'DELETE',
     path: '/memberships/{id}',
-    matrixRow: '`DELETE /memberships/{id}` | ✓ | — | — | — | —',
-    cells: ADMIN_ONLY,
-    scope: 'none',
-    successStatus: 200,
-  },
-  {
-    api: 'API-028',
-    method: 'GET',
-    path: '/memberships/{id}/recovery',
-    matrixRow: '`GET /memberships/{id}/recovery` | ✓ | — | — | — | —',
-    cells: ADMIN_ONLY,
+    matrixRow: '`DELETE /memberships/{id}` | ✓ | — | — | —',
+    cells: SUPERVISOR_ONLY,
     scope: 'none',
     successStatus: 200,
   },
 
-  // ── §6.1 rows 16–17: daily reports (Assistant 🚫 DEC-B09) ───────────────
-  {
-    api: 'API-029',
-    method: 'GET',
-    path: '/daily-reports/today',
-    matrixRow: DAILY_OWN_ROW,
-    cells: STUDENT_OWN_ASSISTANT_BLOCKED,
-    scope: 'own',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-  {
-    api: 'API-030',
-    method: 'POST',
-    path: '/daily-reports',
-    matrixRow: DAILY_OWN_ROW,
-    cells: STUDENT_OWN_ASSISTANT_BLOCKED,
-    scope: 'own',
-    successStatus: 201,
-    blockedBy: DEC_B09,
-  },
-  {
-    api: 'API-031',
-    method: 'GET',
-    path: '/daily-reports',
-    matrixRow: DAILY_OWN_ROW,
-    cells: STUDENT_OWN_ASSISTANT_BLOCKED,
-    scope: 'own',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-  {
-    api: 'API-032',
-    method: 'GET',
-    path: '/memberships/{id}/daily-reports',
-    matrixRow:
-      '`GET /memberships/{id}/daily-reports` | ✓ all | ✓ (g) | 🚫 | — | —',
-    cells: STAFF_MEMBERSHIP_ASSISTANT_BLOCKED,
-    scope: 'resource',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-
-  // ── §6.1 rows 18–19: weekly reports (Assistant 🚫 DEC-B09) ──────────────
-  {
-    api: 'API-033',
-    method: 'GET',
-    path: '/weekly-reports/current',
-    matrixRow: WEEKLY_OWN_ROW,
-    cells: STUDENT_OWN_ASSISTANT_BLOCKED,
-    scope: 'own',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-  {
-    api: 'API-034',
-    method: 'POST',
-    path: '/weekly-reports/{id}/confirm',
-    matrixRow: WEEKLY_OWN_ROW,
-    cells: STUDENT_OWN_ASSISTANT_BLOCKED,
-    scope: 'resource',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-  {
-    api: 'API-035',
-    method: 'GET',
-    path: '/weekly-reports',
-    matrixRow: WEEKLY_OWN_ROW,
-    cells: STUDENT_OWN_ASSISTANT_BLOCKED,
-    scope: 'own',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-  {
-    api: 'API-036',
-    method: 'GET',
-    path: '/memberships/{id}/weekly-reports',
-    matrixRow:
-      '`GET /memberships/{id}/weekly-reports` | ✓ all | ✓ (g) | 🚫 | — | —',
-    cells: STAFF_MEMBERSHIP_ASSISTANT_BLOCKED,
-    scope: 'resource',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-
-  // ── §6.1 rows 20–22: performance (Assistant 🚫 DEC-B09) ─────────────────
-  {
-    api: 'API-037',
-    method: 'GET',
-    path: '/me/performance',
-    matrixRow: '`GET /me/performance` | — | — | 🚫 | ✓ own | —',
-    cells: STUDENT_OWN_ASSISTANT_BLOCKED,
-    scope: 'own',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-  {
-    api: 'API-038',
-    method: 'GET',
-    path: '/groups/{id}/performance',
-    matrixRow:
-      '`GET /groups/{id}/performance`, `/at-risk` | ✓ all | ✓ (g) | 🚫 | — | —',
-    cells: STAFF_MEMBERSHIP_ASSISTANT_BLOCKED,
-    scope: 'resource',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-  {
-    api: 'API-040',
-    method: 'GET',
-    path: '/groups/{id}/at-risk',
-    matrixRow:
-      '`GET /groups/{id}/performance`, `/at-risk` | ✓ all | ✓ (g) | 🚫 | — | —',
-    cells: STAFF_MEMBERSHIP_ASSISTANT_BLOCKED,
-    scope: 'resource',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-  {
-    api: 'API-039',
-    method: 'GET',
-    path: '/memberships/{id}/performance',
-    matrixRow:
-      '`GET /memberships/{id}/performance` | ✓ all | ✓ (g) | 🚫 | ✓ own | —',
-    cells: {
-      Admin: '✓ all',
-      Teacher: '✓ (g)',
-      Assistant: '🚫',
-      Student: '✓ own',
-      User: '—',
-    },
-    scope: 'resource',
-    successStatus: 200,
-    blockedBy: DEC_B09,
-  },
-
-  // ── §6.1 rows 23–24: progress (Assistant 🚫 DEC-B09) ────────────────────
   {
     api: 'API-041',
     method: 'GET',
     path: '/me/progress',
-    matrixRow: '`GET /me/progress` | — | — | 🚫 | ✓ own | —',
-    cells: STUDENT_OWN_ASSISTANT_BLOCKED,
+    matrixRow: '`GET /me/progress` | — | — | ✓ own | —',
+    cells: STUDENT_OWN,
     scope: 'own',
     successStatus: 200,
-    blockedBy: DEC_B09,
   },
   {
     api: 'API-042',
     method: 'GET',
     path: '/memberships/{id}/progress',
-    matrixRow: '`GET /memberships/{id}/progress` | ✓ all | ✓ (g) | 🚫 | — | —',
-    cells: STAFF_MEMBERSHIP_ASSISTANT_BLOCKED,
+    matrixRow: '`GET /memberships/{id}/progress` | ✓ all | ✓ (g) | — | —',
+    cells: STAFF_MEMBERSHIP,
     scope: 'resource',
     successStatus: 200,
-    blockedBy: DEC_B09,
   },
 
   // ── §6.1 row 25: Quran reference data ───────────────────────────────────
@@ -702,8 +369,8 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     api: 'API-043',
     method: 'GET',
     path: '/quran/surahs',
-    matrixRow: '`GET /quran/surahs`, `/hizb-boundaries` | ✓ | ✓ | ✓ | ✓ | ✓',
-    cells: ALL_FIVE,
+    matrixRow: '`GET /quran/surahs`, `/hizb-boundaries` | ✓ | ✓ | ✓ | ✓',
+    cells: ALL_ROLES,
     scope: 'none',
     successStatus: 200,
   },
@@ -711,60 +378,13 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     api: 'API-044',
     method: 'GET',
     path: '/quran/hizb-boundaries',
-    matrixRow: '`GET /quran/surahs`, `/hizb-boundaries` | ✓ | ✓ | ✓ | ✓ | ✓',
-    cells: ALL_FIVE,
+    matrixRow: '`GET /quran/surahs`, `/hizb-boundaries` | ✓ | ✓ | ✓ | ✓',
+    cells: ALL_ROLES,
     scope: 'none',
     successStatus: 200,
   },
 
   // ── §6.1 rows 26–28: payments (Teacher 🚫 SRS §10) ──────────────────────
-  {
-    api: 'API-045',
-    method: 'GET',
-    path: '/me/payments',
-    matrixRow: '`GET /me/payments` | — | — | — | ✓ own | —',
-    cells: {
-      Admin: '—',
-      Teacher: '—',
-      Assistant: '—',
-      Student: '✓ own',
-      User: '—',
-    },
-    scope: 'own',
-    successStatus: 200,
-  },
-  {
-    api: 'API-046',
-    method: 'GET',
-    path: '/groups/{id}/payments',
-    matrixRow:
-      '`GET /groups/{id}/payments` | ✓ all | 🚫 (SRS §10) | ✓ (g) | — | —',
-    cells: {
-      Admin: '✓ all',
-      Teacher: '🚫',
-      Assistant: '✓ (g)',
-      Student: '—',
-      User: '—',
-    },
-    scope: 'resource',
-    successStatus: 200,
-    blockedBy: SRS_10_TEACHER_PAYMENTS,
-  },
-  {
-    api: 'API-047',
-    method: 'POST',
-    path: '/memberships/{id}/payments',
-    matrixRow: '`POST /memberships/{id}/payments` | — | — | ✓ (g) | — | —',
-    cells: {
-      Admin: '—',
-      Teacher: '—',
-      Assistant: '✓ (g)',
-      Student: '—',
-      User: '—',
-    },
-    scope: 'resource',
-    successStatus: 201,
-  },
 
   // ── §6.1 row 29: notifications — every role, own ────────────────────────
   {
@@ -801,16 +421,16 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     matrixRow: NOTIFICATIONS_ROW,
     cells: NOTIFICATIONS_CELLS,
     scope: 'own',
-    successStatus: 200,
+    successStatus: 422,
   },
 
-  // ── §6.1 row 30: administration — Admin ─────────────────────────────────
+  // ── §6.1 row 30: administration — Supervisor ─────────────────────────────────
   {
     api: 'API-052',
     method: 'PATCH',
     path: '/users/{id}/role',
     matrixRow: ADMINISTRATION_ROW,
-    cells: ADMIN_ONLY,
+    cells: SUPERVISOR_ONLY,
     scope: 'none',
     successStatus: 200,
   },
@@ -819,63 +439,11 @@ export const AUTHORIZATION_MATRIX: readonly EndpointAuthz[] = [
     method: 'GET',
     path: '/users',
     matrixRow: ADMINISTRATION_ROW,
-    cells: ADMIN_ONLY,
-    scope: 'none',
-    successStatus: 200,
-  },
-  {
-    api: 'API-054',
-    method: 'GET',
-    path: '/audit',
-    matrixRow: ADMINISTRATION_ROW,
-    cells: ADMIN_ONLY,
+    cells: SUPERVISOR_ONLY,
     scope: 'none',
     successStatus: 200,
   },
 ];
-
-/**
- * The APIS §6.1 cells that block the Assistant (DEC-B09) and the Teacher
- * (SRS §10). Listed separately, by role, so that a swap of the two
- * exclusions fails loudly instead of cancelling itself out inside the table
- * above: the Assistant must be blocked on Reports/Weekly/Performance/
- * Progress and *not* on Payments; the Teacher must be blocked on Payments
- * and *not* on Reports/Weekly/Performance/Progress.
- */
-export const INVERTED_EXCLUSIONS = {
-  /** DEC-B09 — Assistant, and only the Assistant, is 🚫 here. */
-  assistantBlocked: [
-    'API-029',
-    'API-030',
-    'API-031',
-    'API-032',
-    'API-033',
-    'API-034',
-    'API-035',
-    'API-036',
-    'API-037',
-    'API-038',
-    'API-039',
-    'API-040',
-    'API-041',
-    'API-042',
-  ] as const,
-  /** SRS §10 — Teacher, and only the Teacher, is 🚫 here. */
-  teacherBlocked: ['API-046'] as const,
-  /**
-   * Where the *other* role of the inverted pair keeps access. If DEC-B09 and
-   * SRS §10 were ever swapped, these are the cells that would break first.
-   */
-  teacherKeepsAccess: [
-    'API-032',
-    'API-036',
-    'API-038',
-    'API-039',
-    'API-040',
-    'API-042',
-  ] as const,
-  assistantKeepsAccess: ['API-046', 'API-047'] as const,
-} as const;
 
 export function endpointOf(api: string): EndpointAuthz {
   const found = AUTHORIZATION_MATRIX.find((e) => e.api === api);

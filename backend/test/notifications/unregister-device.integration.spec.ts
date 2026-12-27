@@ -70,10 +70,10 @@ describe('DELETE /devices/{id} (F-NOT-02 / API-049 Integration)', () => {
   }
 
   async function registerAndLogin(role: UserRole): Promise<TestActor> {
-    if (role === UserRole.Admin) {
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -150,8 +150,7 @@ describe('DELETE /devices/{id} (F-NOT-02 / API-049 Integration)', () => {
     UserRole.User,
     UserRole.Student,
     UserRole.Teacher,
-    UserRole.Assistant,
-    UserRole.Admin,
+    UserRole.Supervisor,
   ])(
     'lets a %s unregister its own device (APIS §6.1 "Any / own")',
     async (role) => {
@@ -175,9 +174,9 @@ describe('DELETE /devices/{id} (F-NOT-02 / API-049 Integration)', () => {
     expect(await countById(deviceId)).toBe(1);
   });
 
-  it('answers the same 403 for an Admin acting on somebody else’s device', async () => {
+  it('answers the same 403 for an Supervisor acting on somebody else’s device', async () => {
     const owner = await registerAndLogin(UserRole.Student);
-    const admin = await registerAndLogin(UserRole.Admin);
+    const admin = await registerAndLogin(UserRole.Supervisor);
     const deviceId = await registerDevice(owner);
 
     const res = await del(admin, deviceId).expect(HttpStatus.FORBIDDEN);

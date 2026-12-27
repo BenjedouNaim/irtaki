@@ -77,7 +77,7 @@ describe('Google-only Firebase authentication', () => {
     const injected = email();
     await request(app.getHttpServer())
       .post('/api/v1/auth/google')
-      .send({ id_token: fixtureToken(injected), role: 'Admin' })
+      .send({ id_token: fixtureToken(injected), role: 'Supervisor' })
       .expect(422);
     const rows = await db.query<{ id: string }[]>(
       'SELECT id FROM users WHERE email = $1',

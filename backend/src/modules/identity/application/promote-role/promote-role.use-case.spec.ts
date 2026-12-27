@@ -44,7 +44,38 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
     useCase = new PromoteRoleUseCase(userRepository);
   });
 
-  it.each<PromotionTargetRole>([UserRole.Teacher, UserRole.Assistant])(
+  it.each([UserRole.Student, UserRole.Teacher])(
+    'keeps %s when granting supervision',
+    async (role) => {
+      userRepository.findById.mockResolvedValue(makeUser(role));
+      userRepository.promoteFromUserRole.mockResolvedValue(true);
+      await expect(
+        useCase.execute(
+          ADMIN_ID,
+          TARGET_ID,
+          UserRole.Supervisor,
+          'Female',
+          'Both',
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(userRepository.promoteFromUserRole).not.toHaveBeenCalled();
+      const { data } = await useCase.execute(
+        ADMIN_ID,
+        TARGET_ID,
+        UserRole.Supervisor,
+        'Both',
+        'Female',
+      );
+      expect(data).toMatchObject({ role, supervisor_scope: 'Female' });
+      expect(userRepository.promoteFromUserRole).toHaveBeenCalledWith(
+        TARGET_ID,
+        UserRole.Supervisor,
+        'Female',
+        role,
+      );
+    },
+  );
+  it.each<PromotionTargetRole>([UserRole.Teacher])(
     'promotes a User to %s and returns the updated user envelope',
     async (target) => {
       userRepository.findById.mockResolvedValue(makeUser(UserRole.User));
@@ -55,6 +86,8 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
       expect(userRepository.promoteFromUserRole).toHaveBeenCalledWith(
         TARGET_ID,
         target,
+        undefined,
+        UserRole.User,
       );
       expect(result).toEqual({
         data: {
@@ -85,7 +118,7 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
     expect(userRepository.promoteFromUserRole).not.toHaveBeenCalled();
   });
 
-  it.each([UserRole.Teacher, UserRole.Assistant, UserRole.Student])(
+  it.each([UserRole.Teacher, UserRole.Student])(
     'throws 422 SOURCE_ROLE_NOT_USER when the source role is %s (BR-R03)',
     async (source) => {
       userRepository.findById.mockResolvedValue(makeUser(source));
@@ -107,7 +140,7 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
     userRepository.promoteFromUserRole.mockResolvedValue(false);
 
     await expect(
-      useCase.execute(ADMIN_ID, TARGET_ID, UserRole.Assistant),
+      useCase.execute(ADMIN_ID, TARGET_ID, UserRole.Teacher),
     ).rejects.toMatchObject({
       response: { statusCode: 422, error: 'SOURCE_ROLE_NOT_USER' },
     });
@@ -141,7 +174,7 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
       useCase.execute(
         ADMIN_ID,
         TARGET_ID,
-        UserRole.Admin as unknown as PromotionTargetRole,
+        UserRole.Student as unknown as PromotionTargetRole,
       ),
     ).rejects.toMatchObject({
       response: { statusCode: 422, error: 'VALIDATION_ERROR' },
@@ -149,7 +182,7 @@ describe('PromoteRoleUseCase (UC-17, API-052)', () => {
     expect(userRepository.promoteFromUserRole).not.toHaveBeenCalled();
   });
 
-  it('throws 404 for a non-existent target (Admin route, SA §14)', async () => {
+  it('throws 404 for a non-existent target (Supervisor route, SA §14)', async () => {
     userRepository.findById.mockResolvedValue(null);
 
     await expect(

@@ -15,14 +15,14 @@ const promoted: usersApi.UserListItem = {
   id: 'user-1',
   email: 'mounir@example.com',
   full_name: 'منير الغربي',
-  role: 'Assistant',
+  role: 'Supervisor',
 };
 
 function renderPromote() {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Infinity },
-      mutations: { retry: false },
+      mutations: { retry: false, gcTime: Infinity },
     },
   });
   const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -37,9 +37,12 @@ describe('usePromoteUserRole (F-ADM-01 / API-052)', () => {
     jest.clearAllMocks();
   });
 
-  it('declares the TS §26 invalidation keys once: the user directory only', () => {
+  it('refreshes both the user directory and dashboard after a role change', () => {
     expect(USERS_QUERY_KEY).toEqual(['users']);
-    expect(PROMOTE_USER_ROLE_INVALIDATES).toEqual([['users']]);
+    expect(PROMOTE_USER_ROLE_INVALIDATES).toEqual([
+      ['users'],
+      ['me', 'dashboard'],
+    ]);
   });
 
   it('promotes through the client and resolves the updated user', async () => {
@@ -52,13 +55,15 @@ describe('usePromoteUserRole (F-ADM-01 / API-052)', () => {
     await act(async () => {
       outcome = await result.current.mutateAsync({
         userId: 'user-1',
-        role: 'Assistant',
+        role: 'Supervisor',
+        scope: 'Both',
       });
     });
 
     expect(usersApi.promoteUserRole).toHaveBeenCalledWith(
       'user-1',
-      'Assistant',
+      'Supervisor',
+      'Both',
     );
     expect(outcome).toEqual(promoted);
   });

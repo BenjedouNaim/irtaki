@@ -15,7 +15,6 @@ import * as activities from '@/shared/api/activities.client';
 import * as meApi from '@/shared/api/me.client';
 import * as membershipsApi from '@/shared/api/memberships.client';
 import * as quranApi from '@/shared/api/quran.client';
-import * as paymentsApi from '@/shared/api/payments.client';
 import { useAuthStore } from '@/shared/auth';
 import { arabicText } from '@/shared/theme/arabicText';
 const mockPush = jest.fn();
@@ -43,7 +42,6 @@ jest.mock('@/shared/api/activities.client');
 jest.mock('@/shared/api/me.client');
 jest.mock('@/shared/api/memberships.client');
 jest.mock('@/shared/api/quran.client');
-jest.mock('@/shared/api/payments.client');
 const data: activities.StudentActivities = {
   date: '2026-12-06',
   timezone: 'Africa/Tunis',
@@ -123,15 +121,9 @@ describe('Student daily activities', () => {
         id: 'g1',
         name: 'حلقة الفجر',
         recitation_day: 5,
-        enrollment_status: 'Closed',
       },
       started_at: '2026-12-06',
       state: 'Active',
-    });
-    jest.mocked(paymentsApi.getMyPayments).mockResolvedValue({
-      cycles: [],
-      next_due_date: '2027-01-01',
-      arrears_count: 0,
     });
     jest.mocked(quranApi.listSurahs).mockResolvedValue([
       { number: 1, name_ar: 'الفاتحة', ayah_count: 7, ordinal_offset: 0 },
@@ -160,7 +152,6 @@ describe('Student daily activities', () => {
     expect(mockPush).toHaveBeenCalledWith('/(app)/profile');
     fireEvent.press(screen.getByTestId('student-tab-bar-payment'));
     expect(await screen.findByText('الدفع قريبًا')).toBeTruthy();
-    expect(paymentsApi.getMyPayments).not.toHaveBeenCalled();
   });
   it('opens weekly history, shows saved attendance, and opens the selected day', async () => {
     const history: activities.StudentActivityWeek = {

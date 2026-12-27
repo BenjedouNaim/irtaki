@@ -13,10 +13,21 @@ import { ApiError } from '@/shared/api/types';
 
 jest.mock('@/shared/api/dashboard.client');
 jest.mock('@/shared/api/auth.client');
+jest.mock('@/shared/api/groups.client', () => ({
+  listGroups: async () => ({ data: [] }),
+}));
+jest.mock('@/shared/api/users.client', () => ({
+  listUsers: async () => ({ data: [], pagination: { has_more: false } }),
+}));
 
 const mockPush = jest.fn();
 
 jest.mock('expo-router', () => ({
+  useFocusEffect: function useFocusEffect(effect: () => void) {
+    jest
+      .requireActual<typeof import('react')>('react')
+      .useEffect(effect, [effect]);
+  },
   useRouter: () => ({
     push: mockPush,
   }),
@@ -26,7 +37,6 @@ const counts: dashboardApi.AdminDashboardDto = {
   group_count: 4,
   staff_count: 5,
   student_count: 32,
-  pending_recovery_count: 6,
 };
 
 let queryClient: QueryClient;
@@ -55,11 +65,9 @@ describe('AdminStack (SCR-26 Admin Home, Figma 39:2)', () => {
 
     expect(screen.getByTestId('admin-stack')).toBeTruthy();
     expect(screen.getByTestId('admin-top-bar-title').props.children).toBe(
-      'الإدارة',
+      'الحلقات',
     );
-    expect(screen.getByTestId('admin-role-line').props.children).toBe(
-      'مدير · قراءة كاملة، وإعدادات هيكلية فقط',
-    );
+    expect(screen.getByTestId('admin-role-line').props.children).toBe('مشرف');
   });
 
   it('renders the F-ADM-04 tile shell fed by API-009, not rebuilt', async () => {
@@ -76,7 +84,6 @@ describe('AdminStack (SCR-26 Admin Home, Figma 39:2)', () => {
       ['groups', '4'],
       ['staff', '5'],
       ['students', '32'],
-      ['recoveries', '6'],
     ];
     for (const [key, value] of expected) {
       expect(
@@ -104,68 +111,28 @@ describe('AdminStack (SCR-26 Admin Home, Figma 39:2)', () => {
       screen.getByText('حدث خطأ أثناء تحميل الصفحة الرئيسية'),
     ).toBeTruthy();
     expect(screen.queryByText(/relation/)).toBeNull();
-    for (const key of ['groups', 'staff', 'students', 'recoveries']) {
+    for (const key of ['groups', 'staff', 'students']) {
       expect(
         screen.getByTestId(`admin-summary-tiles-${key}-value`).props.children,
       ).toBe(METRIC_TILE_NULL_VALUE);
     }
-    // The menu is Admin's real workflow and never depends on the tiles.
-    expect(screen.getByTestId('admin-groups-button')).toBeTruthy();
+    expect(screen.getByTestId('supervisor-tabs')).toBeTruthy();
   });
-
-  it('renders exactly the three menu rows of the frame', () => {
+  it('navigates between groups, requests, directory and the shared payment placeholder', async () => {
     render(<AdminStack />);
-
-    const rows: [string, string, string][] = [
-      ['groups', 'المجموعات', 'إنشاء · أرشفة · إسناد الطاقم · القوائم'],
-      ['users', 'الطاقم والمستخدمون', 'ترقية مستخدم إلى معلّم أو مساعد'],
-      ['audit', 'سجل التدقيق', 'تسجيل الدخول · إنشاء مجموعة · تبديل التسجيل'],
-    ];
-    for (const [key, title, subtitle] of rows) {
-      expect(
-        screen.getByTestId(`admin-${key}-button-title`).props.children,
-      ).toBe(title);
-      expect(
-        screen.getByTestId(`admin-${key}-button-subtitle`).props.children,
-      ).toBe(subtitle);
-    }
-    expect(
-      screen.getAllByTestId(/^admin-(groups|users|audit)-button$/),
-    ).toHaveLength(3);
-  });
-
-  it('routes to the groups list, the user directory and the audit log', () => {
-    render(<AdminStack />);
-
-    fireEvent.press(screen.getByTestId('admin-groups-button'));
-    expect(mockPush).toHaveBeenCalledWith('/(app)/admin/groups');
-
-    fireEvent.press(screen.getByTestId('admin-users-button'));
-    expect(mockPush).toHaveBeenCalledWith('/(app)/admin/users');
-
-    // UF §27: the audit log is reached from Admin Home ("Home → Audit Log").
-    fireEvent.press(screen.getByTestId('admin-audit-button'));
-    expect(mockPush).toHaveBeenCalledWith('/(app)/admin/audit');
-  });
-
-  it('gives the group and staff tiles UF §10 tap targets', async () => {
-    render(<AdminStack />);
-    await waitFor(() => {
-      expect(screen.getByTestId('admin-summary-tiles')).toBeTruthy();
-    });
-
-    fireEvent.press(screen.getByTestId('admin-summary-tiles-groups'));
-    expect(mockPush).toHaveBeenCalledWith('/(app)/admin/groups');
-
+    expect(await screen.findByTestId('groups-list-screen')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('supervisor-tabs-requests'));
+    expect(await screen.findByText('لا توجد طلبات حاليًا')).toBeTruthy();
+    expect(screen.queryByTestId('staff-users-role-filter')).toBeNull();
+    fireEvent.press(screen.getByTestId('supervisor-tabs-users'));
+    expect(await screen.findByTestId('staff-users-role-filter')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('supervisor-tabs-payment'));
+    expect(screen.getByTestId('payment-coming-soon')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('supervisor-tabs-groups'));
+    expect(await screen.findByTestId('admin-summary-tiles')).toBeTruthy();
     fireEvent.press(screen.getByTestId('admin-summary-tiles-staff'));
-    expect(mockPush).toHaveBeenCalledWith('/(app)/admin/users');
-
-    // UF §10: student count is non-tappable, pending recoveries informational.
-    fireEvent.press(screen.getByTestId('admin-summary-tiles-students'));
-    fireEvent.press(screen.getByTestId('admin-summary-tiles-recoveries'));
-    expect(mockPush).toHaveBeenCalledTimes(2);
+    expect(await screen.findByTestId('staff-users-role-filter')).toBeTruthy();
   });
-
   it('opens SCR-34 Profile from the TopBar trailing slot', () => {
     render(<AdminStack />);
 

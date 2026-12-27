@@ -18,7 +18,7 @@ export class UnarchiveGroupUseCase {
     _actorId: string,
     groupId: string,
   ): Promise<SetLifecycleResponseDto> {
-    // 1. Check if group exists (Admin gets 404 on missing group, matching ReassignStaffUseCase)
+    // 1. Check if group exists (Supervisor gets 404 on missing group, matching ReassignStaffUseCase)
     const existing = await this.groupRepository.findByIdForDetail(groupId);
     if (!existing) {
       throw new NotFoundException({
@@ -65,15 +65,10 @@ export class UnarchiveGroupUseCase {
       name: row.name,
       gender: row.gender,
       recitation_day: row.recitation_day,
-      enrollment_status: row.enrollment_status,
       lifecycle_state: row.lifecycle_state,
       teacher: {
         id: row.teacher.id,
         full_name: row.teacher.full_name,
-      },
-      assistant: {
-        id: row.assistant.id,
-        full_name: row.assistant.full_name,
       },
     };
   }

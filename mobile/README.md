@@ -264,10 +264,10 @@ FCM notification+data messages display fixed generic Arabic text through the OS
 while the app is backgrounded/closed. Foreground messages create one local alert.
 Notification taps validate the event/identifier, refresh the authenticated session,
 then follow UF §8's existing role/resource destinations. Push data never grants
-access or changes a role. Acceptance/removal uses the role returned by the server;
+access or changes a role. Membership removal uses the role returned by the server;
 notification data contains only `eventType` and `resourceId`.
 
-All eight existing categories and mute rules remain. Delivery is best effort;
+Only membership removal (N-08) is active and cannot be muted. Delivery is best effort;
 permission denial, OS restrictions, force-stop, or network/provider failures can
 prevent display. There is no browser push or in-app notification history.
 

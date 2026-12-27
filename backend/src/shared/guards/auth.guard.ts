@@ -1,9 +1,11 @@
+import { UserRole } from '../../modules/identity/domain/user-role.enum';
 import {
   CanActivate,
   ExecutionContext,
   Inject,
   Injectable,
   UnauthorizedException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
@@ -18,7 +20,7 @@ import {
 } from '../../modules/identity/domain/user.repository.interface';
 
 interface AuthenticatedRequest extends Request {
-  user?: { id: string; email: string; role: string };
+  user?: { id: string; email: string; role: string; supervisorScope?: string };
 }
 
 @Injectable()
@@ -43,7 +45,23 @@ export class AuthGuard implements CanActivate {
     const identity = await this.identity.verify(match[1]);
     const user = await this.users.findByFirebaseUid(identity.uid);
     if (!user) throw this.unauthorized();
-    request.user = { id: user.id, email: user.email, role: user.role };
+    if (user.role === UserRole.Supervisor && !user.supervisorScope)
+      throw new ForbiddenException();
+    const requested = request.headers['x-active-role'];
+    if (
+      requested !== undefined &&
+      (requested !== UserRole.Supervisor || !user.supervisorScope)
+    )
+      throw new ForbiddenException();
+    const role =
+      requested === UserRole.Supervisor ? UserRole.Supervisor : user.role;
+    request.user = {
+      id: user.id,
+      email: user.email,
+      role,
+      ...(role === UserRole.Supervisor &&
+        user.supervisorScope && { supervisorScope: user.supervisorScope }),
+    };
     return true;
   }
 

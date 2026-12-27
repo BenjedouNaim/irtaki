@@ -1,3 +1,4 @@
+import { ScopedResource } from '../../../shared/guards/scope.guard';
 import { Controller, Get, Param, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
 import { Roles } from '../../../shared';
@@ -18,7 +19,8 @@ interface AuthenticatedRequest extends Request {
 export class GroupMembershipsController {
   constructor(private readonly getRosterUseCase: GetRosterUseCase) {}
 
-  @Roles(UserRole.Admin, UserRole.Teacher, UserRole.Assistant)
+  @Roles(UserRole.Supervisor, UserRole.Teacher)
+  @ScopedResource('group')
   @Get(':id/memberships')
   async roster(
     @Req() req: AuthenticatedRequest,

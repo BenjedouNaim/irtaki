@@ -29,13 +29,13 @@ export class GetRosterUseCase {
     groupId: string,
     asOf?: string,
   ): Promise<GetRosterResponseDto> {
-    if (callerRole === UserRole.Teacher || callerRole === UserRole.Assistant) {
+    if (callerRole === UserRole.Teacher) {
       const assigned =
         await this.groupRepository.findByStaffIdForList(callerId);
       if (!assigned.some((row) => row.id === groupId)) {
         throw new ForbiddenException();
       }
-    } else if (callerRole === UserRole.Admin) {
+    } else if (callerRole === UserRole.Supervisor) {
       const group = await this.groupRepository.findByIdForDetail(groupId);
       if (!group) {
         throw new ForbiddenException();

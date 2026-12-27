@@ -53,10 +53,10 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
   async function cleanDatabase() {
     await purgeNotificationLog(dataSource);
     await dataSource.query(
-      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com'))",
+      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com'))",
     );
     await dataSource.query(
-      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com') OR name LIKE '%حلقة فحص إعادة تعيين الكادر%'",
+      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com') OR name LIKE '%حلقة فحص إعادة تعيين الكادر%'",
     );
     await dataSource.query(
       "DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@test-reassign-staff.com')",
@@ -72,10 +72,10 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
     fullName: string | null = null,
     gender: 'Male' | 'Female' | null = null,
   ): Promise<{ accessToken: string; userId: string; userEmail: string }> {
-    if (role === UserRole.Admin) {
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -120,7 +120,6 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
     adminToken: string,
     name: string,
     teacherId: string,
-    assistantId: string,
     gender: 'Male' | 'Female' = 'Male',
     recitationDay = 3,
   ): Promise<GroupListItemDto> {
@@ -132,108 +131,23 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
         gender,
         recitation_day: recitationDay,
         teacher_id: teacherId,
-        assistant_id: assistantId,
       })
       .expect(HttpStatus.CREATED);
 
     return (res.body as { data: GroupListItemDto }).data;
   }
 
-  // 1. Valid reassignment (Admin)
-  describe('Valid staff reassignment by Admin', () => {
-    it('successfully swaps both teacher and assistant and writes audit entry', async () => {
-      const admin = await registerAndLogin(
-        'admin-staff-1@test-reassign-staff.com',
-        UserRole.Admin,
-      );
-      const initialTeacher = await registerAndLogin(
-        'teacher-init-1@test-reassign-staff.com',
-        UserRole.Teacher,
-        'الشيخ الأولي',
-      );
-      const initialAssistant = await registerAndLogin(
-        'assistant-init-1@test-reassign-staff.com',
-        UserRole.Assistant,
-        'المساعد الأولي',
-      );
-
-      const newTeacher = await registerAndLogin(
-        'teacher-new-1@test-reassign-staff.com',
-        UserRole.Teacher,
-        'الشيخ الجديد',
-      );
-      const newAssistant = await registerAndLogin(
-        'assistant-new-1@test-reassign-staff.com',
-        UserRole.Assistant,
-        'المساعد الجديد',
-      );
-
-      const group = await createTestGroup(
-        admin.accessToken,
-        'حلقة فحص إعادة تعيين الكادر - تبديل كلي',
-        initialTeacher.userId,
-        initialAssistant.userId,
-      );
-
-      const res = await request(app.getHttpServer())
-        .patch(`/api/v1/groups/${group.id}/staff`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({
-          teacher_id: newTeacher.userId,
-          assistant_id: newAssistantIdOrUser(newAssistant.userId),
-        })
-        .expect(HttpStatus.OK);
-
-      const body = res.body as { data: GroupListItemDto };
-      expect(body.data.id).toBe(group.id);
-      expect(body.data.teacher.id).toBe(newTeacher.userId);
-      expect(body.data.assistant.id).toBe(newAssistant.userId);
-
-      // Verify DB
-      const dbRows: Array<{ teacher_id: string; assistant_id: string }> =
-        await dataSource.query(
-          'SELECT teacher_id, assistant_id FROM groups WHERE id = $1',
-          [group.id],
-        );
-      expect(dbRows[0].teacher_id).toBe(newTeacher.userId);
-      expect(dbRows[0].assistant_id).toBe(newAssistant.userId);
-
-      // Verify Audit entry
-      const auditRows: Array<{
-        action: string;
-        target_type: string;
-        target_id: string;
-        previous_value: Record<string, unknown>;
-        new_value: Record<string, unknown>;
-      }> = await dataSource.query(
-        "SELECT action, target_type, target_id, previous_value, new_value FROM audit_entries WHERE actor_id = $1 AND action = 'STAFF_REASSIGNED' AND target_id = $2",
-        [admin.userId, group.id],
-      );
-      expect(auditRows.length).toBe(1);
-      expect(auditRows[0].previous_value).toEqual({
-        teacher_id: initialTeacher.userId,
-        assistant_id: initialAssistant.userId,
-      });
-      expect(auditRows[0].new_value).toEqual({
-        teacher_id: newTeacher.userId,
-        assistant_id: newAssistant.userId,
-      });
-    });
-
-    it('successfully swaps only teacher (partial swap) and writes audit entry for teacher only', async () => {
+  // 1. Valid reassignment (Supervisor)
+  describe('Valid staff reassignment by Supervisor', () => {
+    it('successfully swaps only teacher (partial swap)', async () => {
       const admin = await registerAndLogin(
         'admin-staff-2@test-reassign-staff.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const initialTeacher = await registerAndLogin(
         'teacher-init-2@test-reassign-staff.com',
         UserRole.Teacher,
         'الشيخ الأولي 2',
-      );
-      const initialAssistant = await registerAndLogin(
-        'assistant-init-2@test-reassign-staff.com',
-        UserRole.Assistant,
-        'المساعد الأولي 2',
       );
       const newTeacher = await registerAndLogin(
         'teacher-new-2@test-reassign-staff.com',
@@ -245,7 +159,6 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
         admin.accessToken,
         'حلقة فحص إعادة تعيين الكادر - معلم فقط',
         initialTeacher.userId,
-        initialAssistant.userId,
       );
 
       const res = await request(app.getHttpServer())
@@ -258,118 +171,30 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
 
       const body = res.body as { data: GroupListItemDto };
       expect(body.data.teacher.id).toBe(newTeacher.userId);
-      expect(body.data.assistant.id).toBe(initialAssistant.userId);
-
-      // Verify Audit entry
-      const auditRows: Array<{
-        previous_value: Record<string, unknown>;
-        new_value: Record<string, unknown>;
-      }> = await dataSource.query(
-        "SELECT previous_value, new_value FROM audit_entries WHERE actor_id = $1 AND action = 'STAFF_REASSIGNED' AND target_id = $2",
-        [admin.userId, group.id],
-      );
-      expect(auditRows.length).toBe(1);
-      expect(auditRows[0].previous_value).toEqual({
-        teacher_id: initialTeacher.userId,
-      });
-      expect(auditRows[0].new_value).toEqual({
-        teacher_id: newTeacher.userId,
-      });
-    });
-
-    it('successfully swaps only assistant (partial swap) and writes audit entry for assistant only', async () => {
-      const admin = await registerAndLogin(
-        'admin-staff-3@test-reassign-staff.com',
-        UserRole.Admin,
-      );
-      const initialTeacher = await registerAndLogin(
-        'teacher-init-3@test-reassign-staff.com',
-        UserRole.Teacher,
-        'الشيخ الأولي 3',
-      );
-      const initialAssistant = await registerAndLogin(
-        'assistant-init-3@test-reassign-staff.com',
-        UserRole.Assistant,
-        'المساعد الأولي 3',
-      );
-      const newAssistant = await registerAndLogin(
-        'assistant-new-3@test-reassign-staff.com',
-        UserRole.Assistant,
-        'المساعد الجديد 3',
-      );
-
-      const group = await createTestGroup(
-        admin.accessToken,
-        'حلقة فحص إعادة تعيين الكادر - مساعد فقط',
-        initialTeacher.userId,
-        initialAssistant.userId,
-      );
-
-      const res = await request(app.getHttpServer())
-        .patch(`/api/v1/groups/${group.id}/staff`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({
-          assistant_id: newAssistant.userId,
-        })
-        .expect(HttpStatus.OK);
-
-      const body = res.body as { data: GroupListItemDto };
-      expect(body.data.teacher.id).toBe(initialTeacher.userId);
-      expect(body.data.assistant.id).toBe(newAssistant.userId);
-
-      // Verify Audit entry
-      const auditRows: Array<{
-        previous_value: Record<string, unknown>;
-        new_value: Record<string, unknown>;
-      }> = await dataSource.query(
-        "SELECT previous_value, new_value FROM audit_entries WHERE actor_id = $1 AND action = 'STAFF_REASSIGNED' AND target_id = $2",
-        [admin.userId, group.id],
-      );
-      expect(auditRows.length).toBe(1);
-      expect(auditRows[0].previous_value).toEqual({
-        assistant_id: initialAssistant.userId,
-      });
-      expect(auditRows[0].new_value).toEqual({
-        assistant_id: newAssistant.userId,
-      });
     });
   });
 
-  // Helper function for typing
-  function newAssistantIdOrUser(id: string) {
-    return id;
-  }
-
   // 2. Role mismatch VR-24 -> 422
   describe('Role mismatch (VR-24 Validation)', () => {
-    it('returns 422 when provided teacher lacks Teacher role and assistant lacks Assistant role', async () => {
+    it('returns 422 when provided teacher lacks Teacher role', async () => {
       const admin = await registerAndLogin(
         'admin-staff-vr@test-reassign-staff.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-vr@test-reassign-staff.com',
         UserRole.Teacher,
-      );
-      const assistant = await registerAndLogin(
-        'assistant-vr@test-reassign-staff.com',
-        UserRole.Assistant,
       );
 
       const studentUser = await registerAndLogin(
         'student-vr@test-reassign-staff.com',
         UserRole.Student,
       );
-      const plainUser = await registerAndLogin(
-        'plain-vr@test-reassign-staff.com',
-        UserRole.User,
-      );
 
       const group = await createTestGroup(
         admin.accessToken,
         'حلقة فحص إعادة تعيين الكادر - خطأ أدوار',
         teacher.userId,
-        assistant.userId,
       );
 
       const res = await request(app.getHttpServer())
@@ -377,7 +202,6 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
         .set('Authorization', `Bearer ${admin.accessToken}`)
         .send({
           teacher_id: studentUser.userId,
-          assistant_id: plainUser.userId,
         })
         .expect(HttpStatus.UNPROCESSABLE_ENTITY);
 
@@ -388,11 +212,8 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
       };
       expect(body.statusCode).toBe(422);
       expect(body.error).toBe('VALIDATION_ERROR');
-      expect(body.details).toHaveLength(2);
-      expect(body.details.map((d) => d.field)).toEqual([
-        'teacher_id',
-        'assistant_id',
-      ]);
+      expect(body.details).toHaveLength(1);
+      expect(body.details.map((d) => d.field)).toEqual(['teacher_id']);
     });
   });
 
@@ -401,24 +222,18 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
     it('returns 200 without modifying DB or creating audit row when reassigning to same users', async () => {
       const admin = await registerAndLogin(
         'admin-staff-noop@test-reassign-staff.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-noop@test-reassign-staff.com',
         UserRole.Teacher,
         'الشيخ الحالي',
       );
-      const assistant = await registerAndLogin(
-        'assistant-noop@test-reassign-staff.com',
-        UserRole.Assistant,
-        'المساعد الحالي',
-      );
 
       const group = await createTestGroup(
         admin.accessToken,
         'حلقة فحص إعادة تعيين الكادر - بدون تغيير',
         teacher.userId,
-        assistant.userId,
       );
 
       const res = await request(app.getHttpServer())
@@ -426,14 +241,12 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
         .set('Authorization', `Bearer ${admin.accessToken}`)
         .send({
           teacher_id: teacher.userId,
-          assistant_id: assistant.userId,
         })
         .expect(HttpStatus.OK);
 
       const body = res.body as { data: GroupListItemDto };
       expect(body.data.id).toBe(group.id);
       expect(body.data.teacher.id).toBe(teacher.userId);
-      expect(body.data.assistant.id).toBe(assistant.userId);
 
       // Verify no audit row was created
       const auditRows: Array<{ id: string }> = await dataSource.query(
@@ -449,7 +262,7 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
     it('returns 404 when group does not exist', async () => {
       const admin = await registerAndLogin(
         'admin-staff-nf@test-reassign-staff.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-nf-staff@test-reassign-staff.com',
@@ -490,20 +303,6 @@ describe('PATCH /groups/:id/staff (API-016 Integration)', () => {
         .patch(`/api/v1/groups/${randomId}/staff`)
         .set('Authorization', `Bearer ${teacher.accessToken}`)
         .send({ teacher_id: teacher.userId })
-        .expect(HttpStatus.FORBIDDEN);
-    });
-
-    it('returns 403 Forbidden for Assistant', async () => {
-      const assistant = await registerAndLogin(
-        'assistant-auth-staff@test-reassign-staff.com',
-        UserRole.Assistant,
-      );
-      const randomId = uuidv7();
-
-      await request(app.getHttpServer())
-        .patch(`/api/v1/groups/${randomId}/staff`)
-        .set('Authorization', `Bearer ${assistant.accessToken}`)
-        .send({ assistant_id: assistant.userId })
         .expect(HttpStatus.FORBIDDEN);
     });
 

@@ -94,7 +94,10 @@ const data: api.TeacherStudentActivity = {
 let client: QueryClient;
 function launch(component: React.ReactNode) {
   client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { gcTime: Infinity },
+    },
   });
   render(
     <QueryClientProvider client={client}>{component}</QueryClientProvider>,
@@ -273,4 +276,28 @@ it('shows all exact ranges and exposes no editable task controls', async () => {
   expect(screen.getByText('51 دقيقة')).toBeTruthy();
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.queryByText('تعديل')).toBeNull();
+});
+
+it('lets a supervisor read a previous week without any attendance controls', async () => {
+  useAuthStore.getState().setSession('token', 'Supervisor', 's1', 'Both');
+  jest
+    .mocked(api.getTeacherAttendance)
+    .mockImplementation(async (_, offset) => ({
+      group: { id: 'g', name: 'حلقة النور', recitation_day: 7 },
+      week_start: offset ? '2026-11-30' : '2026-12-07',
+      week_end: offset ? '2026-12-06' : '2026-12-13',
+      week_offset: offset ?? 0,
+      has_previous: !offset,
+      saved: true,
+      students: [
+        { membership_id: 'm', full_name: 'أحمد بن علي', present: !offset },
+      ],
+    }));
+  launch(<TeacherAttendanceScreen id="g" />);
+  expect(await screen.findByText('حاضر')).toBeTruthy();
+  fireEvent.press(screen.getByRole('button', { name: 'الأسبوع السابق' }));
+  expect(await screen.findByText('غائب')).toBeTruthy();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByText('حفظ الحضور')).toBeNull();
+  expect(api.saveTeacherAttendance).not.toHaveBeenCalled();
 });

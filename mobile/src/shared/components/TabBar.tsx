@@ -4,7 +4,7 @@ import { Icon, IconName } from './Icon';
 import { typography } from '@/shared/theme/typography';
 import { rowStart } from '@/shared/theme/rtl';
 
-export type TabBarRole = 'student' | 'assistant';
+export type TabBarRole = 'student';
 
 export interface TabBarItem {
   key: string;
@@ -21,11 +21,6 @@ export const TAB_BAR_ITEMS: Record<TabBarRole, TabBarItem[]> = {
     { key: 'history', label: 'السجلّ', icon: 'history' },
     { key: 'progress', label: 'التقدّم', icon: 'chart' },
     { key: 'payment', label: 'الدفع', icon: 'wallet' },
-  ],
-  assistant: [
-    { key: 'home', label: 'الرئيسية', icon: 'home' },
-    { key: 'join-requests', label: 'طلبات الانضمام', icon: 'inbox' },
-    { key: 'payments', label: 'المدفوعات', icon: 'wallet' },
   ],
 };
 
@@ -49,11 +44,7 @@ const DEFAULT_BOTTOM_INSET = 22;
 /** Visual breathing room above the system navigation area, even when the stack already supplies the inset. */
 const BOTTOM_PADDING = 10;
 
-/**
- * Figma TabBar (10:151). Student: Home · History · Progress · Payment. Assistant:
- * Home · Join Requests · Payments. 1px top line, 10px top pad, active tint
- * text/brand. Teacher/Admin/User use no tabs.
- */
+/** Student tab navigation. */
 export function TabBar({
   role = 'student',
   items,

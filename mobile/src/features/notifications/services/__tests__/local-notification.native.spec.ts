@@ -8,7 +8,7 @@ jest.mock('expo-notifications', () => ({
 }));
 
 const data = {
-  eventType: 'N-01',
+  eventType: 'N-08',
   resourceId: '019a0000-0000-7000-8000-000000000001',
 };
 

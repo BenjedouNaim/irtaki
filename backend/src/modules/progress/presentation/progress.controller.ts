@@ -1,3 +1,4 @@
+import { ScopedResource } from '../../../shared/guards/scope.guard';
 import { Controller, Get, Param, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { Roles } from '../../../shared';
@@ -26,10 +27,6 @@ export class ProgressController {
     private readonly getMembershipProgressUseCase: GetMembershipProgressUseCase,
   ) {}
 
-  /**
-   * API-041 `GET /me/progress` — Student only (APIS §6.1: Assistant blocked by
-   * DEC-B09 through RolesGuard alone; Teacher/Admin/User not allowed).
-   */
   @Roles(UserRole.Student)
   @Get('me/progress')
   async mine(
@@ -38,13 +35,9 @@ export class ProgressController {
     return this.getOwnProgressUseCase.execute(req.user.id);
   }
 
-  /**
-   * API-042 `GET /memberships/{id}/progress` — Teacher (assigned group) and
-   * Admin (all). Assistant is deliberately absent from @Roles() (DEC-B09).
-   * Scope is verified upstream by MembershipProgressScopeGuard (TS §15.2).
-   */
-  @Roles(UserRole.Admin, UserRole.Teacher)
+  @Roles(UserRole.Supervisor, UserRole.Teacher)
   @UseGuards(MembershipProgressScopeGuard)
+  @ScopedResource('membership')
   @Get('memberships/:id/progress')
   async forMembership(
     @Param('id') id: string,

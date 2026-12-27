@@ -5,7 +5,9 @@ import { TopBar } from '@/shared/components/TopBar';
 import { typography } from '@/shared/theme/typography';
 
 /** Temporary student-facing screen while payment tracking is deferred. */
-export function PaymentComingSoonScreen() {
+export function PaymentComingSoonScreen({
+  back = false,
+}: { back?: boolean } = {}) {
   const { width, height } = useWindowDimensions();
   const illustrationWidth = Math.min(width * 0.62, 280, height * 0.34);
 
@@ -14,7 +16,7 @@ export function PaymentComingSoonScreen() {
       className="flex-1 bg-canvas dark:bg-canvas-dark"
       testID="payment-coming-soon"
     >
-      <TopBar title="الدفع" back={false} />
+      <TopBar title="الدفع" back={back} />
       <ScrollView
         className="flex-1"
         contentContainerStyle={{

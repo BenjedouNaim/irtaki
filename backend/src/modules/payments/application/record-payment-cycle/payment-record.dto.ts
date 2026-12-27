@@ -17,7 +17,7 @@ export interface PaymentRecordDto {
   amount: number;
   /** ISO-8601 instant. */
   paid_at: string;
-  /** BR-34 — the Assistant who recorded it. */
+  /** BR-34 — the recorder who recorded it. */
   recorded_by: string;
 }
 

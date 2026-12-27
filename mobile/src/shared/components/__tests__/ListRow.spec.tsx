@@ -33,6 +33,9 @@ describe('ListRow (Figma 16:34)', () => {
       />,
     );
     expect(screen.getByText('مدفوع')).toBeTruthy();
+    expect(screen.getByTestId('list-row-badge')).toHaveStyle({
+      alignSelf: 'center',
+    });
     expect(
       screen.queryByTestId('list-row-chevron', { includeHiddenElements: true }),
     ).toBeNull();

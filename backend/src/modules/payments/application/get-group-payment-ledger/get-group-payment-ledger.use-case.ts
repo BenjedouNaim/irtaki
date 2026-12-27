@@ -20,27 +20,7 @@ export interface GetGroupPaymentLedgerQuery {
   status?: PaymentCycleStatus;
 }
 
-/**
- * F-PAY-02 / API-046 `GET /groups/{id}/payments?status=` — Assistant
- * (assigned group) and Admin (all) read "the same per-student ledgers for a
- * group" (APIS §10.11, FR-PAY-06, UC-09 steps 1–5, UF §18).
- *
- * **Teacher is absent from the route's `@Roles()`** so RolesGuard alone
- * yields the unconditional `403` SRS §10 and UC-09 ("Teacher: never")
- * require. This is the inverse of DEC-B09's Assistant exclusion on
- * Reports/Progress/Performance — the two must never be swapped.
- *
- * Scope is resolved BEFORE this use case by `GroupPaymentsScopeGuard`
- * (TS §15.2); the group id handed in is the one that passed it, and the
- * repository still scopes its own query on that id (SA §14's second layer).
- * An Admin bypasses the guard (DEC-C07), so a genuinely non-existent group
- * is established here — `404` (APIS §9.6), never a masked `403`, since an
- * Admin has no scope to mask.
- *
- * Nothing is written and nothing about a cycle is stored (ADR-006): every
- * figure comes from DS-06, per student, against that student's own
- * timezone (T-01, INV-27).
- */
+/** Deferred ledger computation. No payment controller is registered. */
 @Injectable()
 export class GetGroupPaymentLedgerUseCase {
   constructor(

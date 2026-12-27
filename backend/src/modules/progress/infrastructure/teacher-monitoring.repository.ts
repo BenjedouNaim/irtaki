@@ -1,3 +1,5 @@
+import { readWeeklyAttendance } from './weekly-attendance';
+import type { SupervisorScope } from '../../identity/domain/user-role.enum';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { type StudentActivityContext } from './student-activities.repository';
@@ -5,6 +7,11 @@ import type {
   MemorizationDirection,
   OrdinalRange,
 } from '../domain/student-activity-plan';
+
+export type MonitoringViewer = string | { scope: SupervisorScope };
+function viewerParams(viewer: MonitoringViewer) {
+  return typeof viewer === 'string' ? [viewer, null] : [null, viewer.scope];
+}
 
 export interface TeacherGroupSummary {
   id: string;
@@ -60,33 +67,33 @@ export class TeacherMonitoringRepository {
       [teacherId],
     );
   }
-  async group(teacherId: string, groupId: string) {
-    const group = await this.assignedGroup(this.db.manager, teacherId, groupId);
-    const students = await this.contexts(teacherId, groupId, null);
+  async group(viewer: MonitoringViewer, groupId: string) {
+    const group = await this.assignedGroup(this.db.manager, viewer, groupId);
+    const students = await this.contexts(viewer, groupId, null);
     return { group, students };
   }
-  async student(teacherId: string, membershipId: string) {
-    const [student] = await this.contexts(teacherId, null, membershipId);
+  async student(viewer: MonitoringViewer, membershipId: string) {
+    const [student] = await this.contexts(viewer, null, membershipId);
     if (!student) denied();
     return student;
   }
   private async assignedGroup(
     manager: EntityManager,
-    teacherId: string,
+    viewer: MonitoringViewer,
     groupId: string,
     lock = false,
   ) {
     const [group] = await manager.query<MonitoringGroup[]>(
       `SELECT id,name,recitation_day FROM groups
-       WHERE id=$1 AND teacher_id=$2 AND lifecycle_state='Active'
+       WHERE id=$1 AND (teacher_id=$2 OR $3::text='Both' OR gender=$3) AND lifecycle_state='Active'
        ${lock ? 'FOR NO KEY UPDATE' : ''}`,
-      [groupId, teacherId],
+      [groupId, ...viewerParams(viewer)],
     );
     if (!group) denied();
     return group;
   }
   async withAttendanceRoster<T>(
-    teacherId: string,
+    viewer: MonitoringViewer,
     groupId: string,
     write: boolean,
     run: (
@@ -95,15 +102,11 @@ export class TeacherMonitoringRepository {
       manager: EntityManager,
     ) => Promise<T>,
   ): Promise<T> {
+    if (write && typeof viewer !== 'string') denied();
     return this.db.transaction(
       write ? 'READ COMMITTED' : 'REPEATABLE READ',
       async (manager) => {
-        const group = await this.assignedGroup(
-          manager,
-          teacherId,
-          groupId,
-          write,
-        );
+        const group = await this.assignedGroup(manager, viewer, groupId, write);
         const students = await manager.query<AttendanceStudent[]>(
           `SELECT m.id AS membership_id,m.started_at::text,
                 COALESCE(u.full_name,concat_ws(' ',o.first_name,o.last_name)) AS full_name
@@ -121,10 +124,7 @@ export class TeacherMonitoringRepository {
     membershipIds: string[],
     weekStart: string,
   ) {
-    return manager.query<AttendanceMark[]>(
-      'SELECT membership_id,present FROM student_weekly_attendance WHERE membership_id=ANY($1::uuid[]) AND week_start=$2',
-      [membershipIds, weekStart],
-    );
+    return readWeeklyAttendance(manager, membershipIds, weekStart);
   }
   async saveAttendance(
     manager: EntityManager,
@@ -144,7 +144,7 @@ export class TeacherMonitoringRepository {
     );
   }
   private async contexts(
-    teacherId: string,
+    viewer: MonitoringViewer,
     groupId: string | null,
     membershipId: string | null,
   ): Promise<MonitoringStudent[]> {
@@ -165,8 +165,8 @@ export class TeacherMonitoringRepository {
       ),'{}'::jsonb) ELSE '{}'::jsonb END AS attendance_by_week,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('day',a.activity_date::text,'memo_start',a.memo_start,'memo_end',a.memo_end,'memo_done',a.memo_done,'memo_timing',a.memo_timing,'repetition_timing',a.repetition_timing,'tafsir_done',a.tafsir_done,'recent_done',a.recent_done,'rotating_done',a.rotating_done) ORDER BY a.activity_date) FROM student_daily_activities a WHERE a.membership_id=m.id),'[]'::jsonb) AS activities
       FROM memberships m JOIN users u ON u.id=m.user_id JOIN groups g ON g.id=m.group_id JOIN onboarding_registrations o ON o.membership_id=m.id
-      WHERE g.teacher_id=$1 AND g.lifecycle_state='Active' AND m.state='Active' AND ($2::uuid IS NULL OR g.id=$2) AND ($3::uuid IS NULL OR m.id=$3)`,
-      [teacherId, groupId, membershipId],
+      WHERE (g.teacher_id=$1 OR $4::text='Both' OR g.gender=$4) AND g.lifecycle_state='Active' AND m.state='Active' AND ($2::uuid IS NULL OR g.id=$2) AND ($3::uuid IS NULL OR m.id=$3)`,
+      [viewerParams(viewer)[0], groupId, membershipId, viewerParams(viewer)[1]],
     );
     return rows.map((r) => ({
       ...r,

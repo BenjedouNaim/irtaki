@@ -53,10 +53,10 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
   async function cleanDatabase() {
     await purgeNotificationLog(dataSource);
     await dataSource.query(
-      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com'))",
+      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com'))",
     );
     await dataSource.query(
-      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com') OR name LIKE '%حلقة فحص تحديث%'",
+      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com') OR name LIKE '%حلقة فحص تحديث%'",
     );
     await dataSource.query(
       "DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@test-update-group-name.com')",
@@ -72,10 +72,10 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
     fullName: string | null = null,
     gender: 'Male' | 'Female' | null = null,
   ): Promise<{ accessToken: string; userId: string; userEmail: string }> {
-    if (role === UserRole.Admin) {
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -120,7 +120,6 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
     adminToken: string,
     name: string,
     teacherId: string,
-    assistantId: string,
     gender: 'Male' | 'Female' = 'Male',
     recitationDay = 3,
   ): Promise<GroupListItemDto> {
@@ -132,30 +131,23 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
         gender,
         recitation_day: recitationDay,
         teacher_id: teacherId,
-        assistant_id: assistantId,
       })
       .expect(HttpStatus.CREATED);
 
     return (res.body as { data: GroupListItemDto }).data;
   }
 
-  // 1. Valid rename by Admin
-  describe('Valid rename by Admin', () => {
+  // 1. Valid rename by Supervisor
+  describe('Valid rename by Supervisor', () => {
     it('renames group, returns 200 with updated name and unchanged fields', async () => {
       const admin = await registerAndLogin(
         'admin-update@test-update-group-name.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-1@test-update-group-name.com',
         UserRole.Teacher,
         'الشيخ علي المنصوري',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-1@test-update-group-name.com',
-        UserRole.Assistant,
-        'الأستاذ كمال',
         'Male',
       );
 
@@ -166,7 +158,6 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
         admin.accessToken,
         initialName,
         teacher.userId,
-        assistant.userId,
         'Male',
         4,
       );
@@ -183,10 +174,9 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
       expect(body.data.name).toBe(newName);
       expect(body.data.gender).toBe(created.gender);
       expect(body.data.recitation_day).toBe(created.recitation_day);
-      expect(body.data.enrollment_status).toBe(created.enrollment_status);
       expect(body.data.lifecycle_state).toBe(created.lifecycle_state);
       expect(body.data.teacher).toEqual(created.teacher);
-      expect(body.data.assistant).toEqual(created.assistant);
+      expect(body.data).not.toHaveProperty('assistant');
     });
   });
 
@@ -195,7 +185,7 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
     it('returns 409 GROUP_NAME_TAKEN when renaming to an existing group name', async () => {
       const admin = await registerAndLogin(
         'admin-update@test-update-group-name.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-2@test-update-group-name.com',
@@ -203,27 +193,15 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
         'الشيخ حمزة',
         'Male',
       );
-      const assistant = await registerAndLogin(
-        'assistant-2@test-update-group-name.com',
-        UserRole.Assistant,
-        'الأستاذ مراد',
-        'Male',
-      );
 
       const group1Name = 'حلقة فحص تحديث - مجموعة أولى';
       const group2Name = 'حلقة فحص تحديث - مجموعة ثانية';
 
-      await createTestGroup(
-        admin.accessToken,
-        group1Name,
-        teacher.userId,
-        assistant.userId,
-      );
+      await createTestGroup(admin.accessToken, group1Name, teacher.userId);
       const group2 = await createTestGroup(
         admin.accessToken,
         group2Name,
         teacher.userId,
-        assistant.userId,
       );
 
       const res = await request(app.getHttpServer())
@@ -243,7 +221,7 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
     it('handles near-simultaneous PATCH requests with identical names: exactly one 200, one 409', async () => {
       const admin = await registerAndLogin(
         'admin-update@test-update-group-name.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-3@test-update-group-name.com',
@@ -251,24 +229,16 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
         'الشيخ وسام',
         'Male',
       );
-      const assistant = await registerAndLogin(
-        'assistant-3@test-update-group-name.com',
-        UserRole.Assistant,
-        'الأستاذ توفيق',
-        'Male',
-      );
 
       const groupA = await createTestGroup(
         admin.accessToken,
         'حلقة فحص تحديث - سباق أ',
         teacher.userId,
-        assistant.userId,
       );
       const groupB = await createTestGroup(
         admin.accessToken,
         'حلقة فحص تحديث - سباق ب',
         teacher.userId,
-        assistant.userId,
       );
 
       const targetRaceName = 'حلقة فحص تحديث - اسم السباق المشترك';
@@ -307,22 +277,17 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
     it('returns 422 when name is empty string', async () => {
       const admin = await registerAndLogin(
         'admin-update@test-update-group-name.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-4@test-update-group-name.com',
         UserRole.Teacher,
-      );
-      const assistant = await registerAndLogin(
-        'assistant-4@test-update-group-name.com',
-        UserRole.Assistant,
       );
 
       const group = await createTestGroup(
         admin.accessToken,
         'حلقة فحص تحديث - للتحقق فارغ',
         teacher.userId,
-        assistant.userId,
       );
 
       await request(app.getHttpServer())
@@ -335,22 +300,17 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
     it('returns 422 when name is missing', async () => {
       const admin = await registerAndLogin(
         'admin-update@test-update-group-name.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-5@test-update-group-name.com',
         UserRole.Teacher,
-      );
-      const assistant = await registerAndLogin(
-        'assistant-5@test-update-group-name.com',
-        UserRole.Assistant,
       );
 
       const group = await createTestGroup(
         admin.accessToken,
         'حلقة فحص تحديث - للتحقق مفقود',
         teacher.userId,
-        assistant.userId,
       );
 
       await request(app.getHttpServer())
@@ -366,7 +326,7 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
     it('returns 404 when group ID does not exist', async () => {
       const admin = await registerAndLogin(
         'admin-update@test-update-group-name.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
 
       const randomId = uuidv7();
@@ -400,20 +360,6 @@ describe('PATCH /groups/:id (API-014 Integration)', () => {
       await request(app.getHttpServer())
         .patch(`/api/v1/groups/${randomId}`)
         .set('Authorization', `Bearer ${teacher.accessToken}`)
-        .send({ name: 'حلقة محظورة' })
-        .expect(HttpStatus.FORBIDDEN);
-    });
-
-    it('returns 403 Forbidden for Assistant', async () => {
-      const assistant = await registerAndLogin(
-        'assistant-auth@test-update-group-name.com',
-        UserRole.Assistant,
-      );
-      const randomId = uuidv7();
-
-      await request(app.getHttpServer())
-        .patch(`/api/v1/groups/${randomId}`)
-        .set('Authorization', `Bearer ${assistant.accessToken}`)
         .send({ name: 'حلقة محظورة' })
         .expect(HttpStatus.FORBIDDEN);
     });

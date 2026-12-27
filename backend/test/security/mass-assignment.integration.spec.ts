@@ -1,3 +1,4 @@
+// Exercise the deferred ledger in isolation. AppModule does not expose it.
 import { fixtureToken, signInFixture } from '../shared/firebase-fixtures';
 /**
  * F-TEST-03 — mass assignment (TS §16, TS §36, issue #124).
@@ -41,8 +42,8 @@ import { DataSource } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
-import { localDateInTimezone } from '../../src/modules/reports/domain/local-date';
-import { reportingWeekContaining } from '../../src/modules/reports/domain/reporting-week';
+import { localDateInTimezone } from '../../src/shared/calendar/local-date';
+import { reportingWeekContaining } from '../../src/shared/calendar/reporting-week';
 import { ErrorEnvelope } from '../../src/shared/filters/http-exception.filter';
 import { MUTATION_ROUTES } from './mutation-endpoints';
 import { stopScheduledJobs } from '../shared/scheduled-jobs';
@@ -96,19 +97,15 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
   /** Long-lived fixtures shared by every case that does not mutate them. */
   let admin: TestActor;
   let teacher: TestActor;
-  let assistant: TestActor;
   let otherTeacher: TestActor;
-  let otherAssistant: TestActor;
   let student: TestActor;
-  let studentMembershipId: string;
   let otherStudent: TestActor;
-  let otherStudentMembershipId: string;
   let bystanderA: TestActor;
   let bystanderB: TestActor;
   let groupId: string;
   let otherGroupId: string;
   /**
-   * DB-UQ-08 forces every spec to reuse the one seeded Admin, and logging
+   * DB-UQ-08 forces every spec to reuse the one seeded Supervisor, and logging
    * in as them writes a `LOGIN` audit entry (APIS §9.9) that an
    * email-domain cleanup cannot match. Remember when this spec started so
    * `afterAll` can remove exactly the rows it caused.
@@ -133,26 +130,17 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
 
     admin = await adminActor();
     teacher = await registerActor(UserRole.Teacher);
-    assistant = await registerActor(UserRole.Assistant);
     otherTeacher = await registerActor(UserRole.Teacher);
-    otherAssistant = await registerActor(UserRole.Assistant);
     bystanderA = await registerActor(UserRole.User);
     bystanderB = await registerActor(UserRole.User);
 
-    groupId = await createGroup(teacher.userId, assistant.userId, admin.userId);
-    otherGroupId = await createGroup(
-      otherTeacher.userId,
-      otherAssistant.userId,
-      admin.userId,
-    );
+    groupId = await createGroup(teacher.userId, admin.userId);
+    otherGroupId = await createGroup(otherTeacher.userId, admin.userId);
 
     student = await registerActor(UserRole.Student);
-    studentMembershipId = await createMembership(student.userId, groupId);
+    await createMembership(student.userId, groupId);
     otherStudent = await registerActor(UserRole.Student);
-    otherStudentMembershipId = await createMembership(
-      otherStudent.userId,
-      otherGroupId,
-    );
+    await createMembership(otherStudent.userId, otherGroupId);
   });
 
   afterAll(async () => {
@@ -226,7 +214,7 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       `DELETE FROM groups
         WHERE name LIKE $2
            OR teacher_id IN (SELECT id FROM users WHERE email LIKE $1)
-           OR assistant_id IN (SELECT id FROM users WHERE email LIKE $1)`,
+          `,
       [email, group],
     );
     await dataSource.query(
@@ -245,11 +233,11 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       `DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)`,
       [email],
     );
-    // The seeded Admin's own LOGIN rows, which the domain filter misses.
+    // The seeded Supervisor's own LOGIN rows, which the domain filter misses.
     await dataSource.query(
       `DELETE FROM audit_entries
         WHERE occurred_at >= $1::timestamptz
-          AND actor_id IN (SELECT id FROM users WHERE role = 'Admin')`,
+          AND actor_id IN (SELECT id FROM users WHERE role = 'Supervisor')`,
       [specStartedAt],
     );
     await dataSource.query('DELETE FROM users WHERE email LIKE $1', [email]);
@@ -276,13 +264,15 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
     return { userId, email, ...tokens };
   }
 
-  /** DB-UQ-08: exactly one Admin exists system-wide, so reuse the seeded one. */
+  /** DB-UQ-08: exactly one Supervisor exists system-wide, so reuse the seeded one. */
   async function adminActor(): Promise<TestActor> {
     const rows: Array<{ id: string; email: string }> = await dataSource.query(
-      "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+      "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
     );
     if (rows.length === 0) {
-      throw new Error('No Admin in the test database — run the seed first.');
+      throw new Error(
+        'No Supervisor in the test database — run the seed first.',
+      );
     }
     const tokens = await login(rows[0].email);
     return { userId: rows[0].id, email: rows[0].email, ...tokens };
@@ -290,22 +280,15 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
 
   async function createGroup(
     teacherId: string,
-    assistantId: string,
     createdBy: string,
   ): Promise<string> {
     const id = uuidv7();
     await dataSource.query(
       `INSERT INTO groups (
          id, name, gender, recitation_day, enrollment_status, lifecycle_state,
-         teacher_id, assistant_id, created_by, created_at, updated_at
-       ) VALUES ($1, $2, 'Male', 4, 'Open', 'Active', $3, $4, $5, now(), now())`,
-      [
-        id,
-        `${TEST_GROUP_PREFIX} ${uuidv7()}`,
-        teacherId,
-        assistantId,
-        createdBy,
-      ],
+         teacher_id,  created_by, created_at, updated_at
+       ) VALUES ($1, $2, 'Male', 4, 'Open', 'Active', $3, $4, now(), now())`,
+      [id, `${TEST_GROUP_PREFIX} ${uuidv7()}`, teacherId, createdBy],
     );
     return id;
   }
@@ -319,45 +302,6 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       `INSERT INTO memberships (id, user_id, group_id, state, started_at, created_at, updated_at)
        VALUES ($1, $2, $3, 'Active', (now() - interval '200 days')::date, now(), now())`,
       [id, userId, group],
-    );
-    return id;
-  }
-
-  async function createPendingJoinRequest(
-    applicantId: string,
-    group: string,
-  ): Promise<string> {
-    const id = uuidv7();
-    await dataSource.query(
-      `INSERT INTO join_requests (
-         id, user_id, group_id, full_name, gender, age, phone_number,
-         occupation, city, memorized_hizb_count, tajweed_level,
-         studied_tajweed_theory, studied_qalun, fee_agreement,
-         program_goal, score, status
-       ) VALUES ($1, $2, $3, $4, 'Male', 25, '+21698123456', 'مهندس', 'تونس',
-                 6, 'Intermediate', true, true, true, 'Memorization', 87.5, 'Pending')`,
-      [id, applicantId, group, `طالب ${id.slice(0, 8)}`],
-    );
-    for (const hizb of [1, 2, 3, 4, 5, 6]) {
-      await dataSource.query(
-        'INSERT INTO join_request_ahzab (join_request_id, hizb_number) VALUES ($1, $2)',
-        [id, hizb],
-      );
-    }
-    return id;
-  }
-
-  async function createOpenWeeklyReport(membershipId: string): Promise<string> {
-    const id = uuidv7();
-    await dataSource.query(
-      `INSERT INTO weekly_reports (
-         id, membership_id, week_start, week_end, expected_days,
-         missed_daily_reports, missed_daily_memorization, missed_daily_revision,
-         missed_50_repetitions, missed_single_session, attended_recitation_call,
-         state
-       ) VALUES ($1, $2, (now() - interval '6 days')::date, now()::date,
-                 6, 1, 2, 3, 4, 5, false, 'Open')`,
-      [id, membershipId],
     );
     return id;
   }
@@ -387,7 +331,7 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       method: 'post',
       route: 'POST /auth/google',
       outcome: 'rejected-by-allow-list',
-      injected: { role: 'Admin' },
+      injected: { role: 'Supervisor' },
       prepare: () => {
         const email = `escalate-${uuidv7()}${TEST_EMAIL_DOMAIN}`;
         return Promise.resolve({
@@ -493,11 +437,7 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       outcome: 'rejected-by-allow-list',
       injected: { group_id: 'REDIRECT' },
       prepare: async () => {
-        const group = await createGroup(
-          teacher.userId,
-          assistant.userId,
-          admin.userId,
-        );
+        const group = await createGroup(teacher.userId, admin.userId);
         const learner = await registerActor(UserRole.Student);
         const membershipId = await createMembership(learner.userId, group);
         await dataSource.query(
@@ -559,7 +499,7 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       method: 'patch',
       route: 'PATCH /me',
       outcome: 'rejected-by-allow-list',
-      injected: { role: 'Admin' },
+      injected: { role: 'Supervisor' },
       prepare: async () => {
         const caller = await registerActor(UserRole.Student);
         return {
@@ -571,6 +511,25 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       },
       assertNotApplied: async (prepared) => {
         expect(await roleOf(prepared.context.callerId)).toBe('Student');
+      },
+    },
+    {
+      id: 'PATCH /onboarding/:id/group',
+      method: 'patch',
+      route: 'PATCH /onboarding/:id/group',
+      outcome: 'rejected-by-allow-list',
+      injected: { role: 'Supervisor' },
+      prepare: async () => {
+        const target = await registerActor(UserRole.User);
+        return {
+          path: `/api/v1/onboarding/${target.userId}/group`,
+          body: { group_id: groupId },
+          token: admin.accessToken,
+          context: { targetId: target.userId },
+        };
+      },
+      assertNotApplied: async (prepared) => {
+        expect(await roleOf(prepared.context.targetId)).toBe('User');
       },
     },
     {
@@ -595,113 +554,6 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       },
     },
     {
-      id: 'API-021 POST /join-requests',
-      method: 'post',
-      route: 'POST /join-requests',
-      outcome: 'rejected-by-allow-list',
-      injected: { status: 'Accepted', score: 100 },
-      prepare: async () => {
-        const applicant = await registerActor(UserRole.User);
-        return {
-          path: '/api/v1/join-requests',
-          body: {
-            group_id: groupId,
-            full_name: 'طالب اختبار الإسناد',
-            gender: 'Male',
-            age: 24,
-            phone_number: '+21698123456',
-            occupation: 'مهندس',
-            city: 'تونس',
-            memorized_ahzab: [1, 2, 3, 4, 5],
-            tajweed_level: 'Intermediate',
-            studied_tajweed_theory: true,
-            studied_qalun: true,
-            fee_agreement: true,
-            program_goal: 'Memorization',
-          },
-          token: applicant.accessToken,
-          context: { applicantId: applicant.userId },
-        };
-      },
-      assertNotApplied: async (prepared) => {
-        const rows = await countRows(
-          'SELECT count(*) FROM join_requests WHERE user_id = $1',
-          [prepared.context.applicantId],
-        );
-        expect(rows).toBe(0);
-      },
-    },
-    {
-      id: 'API-023 POST /join-requests/{id}/accept',
-      method: 'post',
-      route: 'POST /join-requests/:id/accept',
-      outcome: 'ignored-no-body-dto',
-      successStatus: HttpStatus.OK,
-      // Honouring either field would move the applicant into a group the
-      // Assistant does not staff, or flip the decision.
-      injected: { group_id: 'REDIRECT', status: 'Rejected' },
-      prepare: async () => {
-        const applicant = await registerActor(UserRole.User);
-        const joinRequestId = await createPendingJoinRequest(
-          applicant.userId,
-          groupId,
-        );
-        return {
-          path: `/api/v1/join-requests/${joinRequestId}/accept`,
-          body: {},
-          token: assistant.accessToken,
-          context: { applicantId: applicant.userId, joinRequestId },
-        };
-      },
-      assertNotApplied: async (prepared) => {
-        const status = await scalar<string>(
-          'SELECT status FROM join_requests WHERE id = $1',
-          [prepared.context.joinRequestId],
-        );
-        expect(status).toBe('Accepted');
-        const landedGroup = await scalar<string>(
-          "SELECT group_id FROM memberships WHERE user_id = $1 AND state = 'Active'",
-          [prepared.context.applicantId],
-        );
-        expect(landedGroup).toBe(groupId);
-        expect(landedGroup).not.toBe(otherGroupId);
-      },
-    },
-    {
-      id: 'API-024 POST /join-requests/{id}/reject',
-      method: 'post',
-      route: 'POST /join-requests/:id/reject',
-      outcome: 'ignored-no-body-dto',
-      successStatus: HttpStatus.OK,
-      injected: { status: 'Accepted' },
-      prepare: async () => {
-        const applicant = await registerActor(UserRole.User);
-        const joinRequestId = await createPendingJoinRequest(
-          applicant.userId,
-          groupId,
-        );
-        return {
-          path: `/api/v1/join-requests/${joinRequestId}/reject`,
-          body: {},
-          token: assistant.accessToken,
-          context: { applicantId: applicant.userId, joinRequestId },
-        };
-      },
-      assertNotApplied: async (prepared) => {
-        const status = await scalar<string>(
-          'SELECT status FROM join_requests WHERE id = $1',
-          [prepared.context.joinRequestId],
-        );
-        expect(status).toBe('Rejected');
-        expect(await roleOf(prepared.context.applicantId)).toBe('User');
-        const memberships = await countRows(
-          'SELECT count(*) FROM memberships WHERE user_id = $1',
-          [prepared.context.applicantId],
-        );
-        expect(memberships).toBe(0);
-      },
-    },
-    {
       id: 'API-012 POST /groups',
       method: 'post',
       route: 'POST /groups',
@@ -715,7 +567,6 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
             gender: 'Male',
             recitation_day: 4,
             teacher_id: teacher.userId,
-            assistant_id: assistant.userId,
           },
           token: admin.accessToken,
           context: {},
@@ -735,11 +586,7 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       outcome: 'rejected-by-allow-list',
       injected: { lifecycle_state: 'Archived' },
       prepare: async () => {
-        const target = await createGroup(
-          teacher.userId,
-          assistant.userId,
-          admin.userId,
-        );
+        const target = await createGroup(teacher.userId, admin.userId);
         return {
           path: `/api/v1/groups/${target}`,
           body: { name: `${TEST_GROUP_PREFIX} renamed ${uuidv7()}` },
@@ -762,11 +609,7 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       outcome: 'rejected-by-allow-list',
       injected: { enrollment_status: 'Closed' },
       prepare: async () => {
-        const target = await createGroup(
-          teacher.userId,
-          assistant.userId,
-          admin.userId,
-        );
+        const target = await createGroup(teacher.userId, admin.userId);
         return {
           path: `/api/v1/groups/${target}/lifecycle`,
           body: { lifecycle_state: 'Archived' },
@@ -789,11 +632,7 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       outcome: 'rejected-by-allow-list',
       injected: { created_by: 'SPOOF' },
       prepare: async () => {
-        const target = await createGroup(
-          teacher.userId,
-          assistant.userId,
-          admin.userId,
-        );
+        const target = await createGroup(teacher.userId, admin.userId);
         return {
           path: `/api/v1/groups/${target}/staff`,
           body: { teacher_id: otherTeacher.userId },
@@ -807,33 +646,6 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
           [prepared.context.groupId],
         );
         expect(createdBy).toBe(admin.userId);
-      },
-    },
-    {
-      id: 'API-015 PATCH /groups/{id}/enrollment',
-      method: 'patch',
-      route: 'PATCH /groups/:id/enrollment',
-      outcome: 'rejected-by-allow-list',
-      injected: { lifecycle_state: 'Archived' },
-      prepare: async () => {
-        const target = await createGroup(
-          teacher.userId,
-          assistant.userId,
-          admin.userId,
-        );
-        return {
-          path: `/api/v1/groups/${target}/enrollment`,
-          body: { enrollment_status: 'Closed' },
-          token: teacher.accessToken,
-          context: { groupId: target },
-        };
-      },
-      assertNotApplied: async (prepared) => {
-        const lifecycle = await scalar<string>(
-          'SELECT lifecycle_state FROM groups WHERE id = $1',
-          [prepared.context.groupId],
-        );
-        expect(lifecycle).toBe('Active');
       },
     },
     {
@@ -885,78 +697,6 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
           [prepared.context.victimId],
         );
         expect(rows).toBe(0);
-      },
-    },
-    {
-      id: 'API-047 POST /memberships/{id}/payments',
-      method: 'post',
-      route: 'POST /memberships/:id/payments',
-      outcome: 'rejected-by-allow-list',
-      // BR-31: the 30 TND fee is a server constant and may never be chosen
-      // by the caller.
-      injected: { amount: 1, recorded_by: 'SPOOF', paid_at: '1990-01-01' },
-      prepare: async () => {
-        const payer = await registerActor(UserRole.Student);
-        const membershipId = await createMembership(payer.userId, groupId);
-        return {
-          path: `/api/v1/memberships/${membershipId}/payments`,
-          body: { cycle_index: 1 },
-          token: assistant.accessToken,
-          context: { membershipId },
-        };
-      },
-      assertNotApplied: async (prepared) => {
-        const rows = await countRows(
-          'SELECT count(*) FROM payment_records WHERE membership_id = $1',
-          [prepared.context.membershipId],
-        );
-        expect(rows).toBe(0);
-      },
-    },
-    {
-      id: 'API-029 POST /daily-reports',
-      method: 'post',
-      route: 'POST /daily-reports',
-      outcome: 'rejected-by-allow-list',
-      injected: { membership_id: 'RETARGET' },
-      prepare: () =>
-        Promise.resolve({
-          path: '/api/v1/daily-reports',
-          body: { type: 'Absent', absence_reason: 'Sick' },
-          token: student.accessToken,
-          context: { victimMembershipId: otherStudentMembershipId },
-        }),
-      assertNotApplied: async (prepared) => {
-        const rows = await countRows(
-          'SELECT count(*) FROM daily_reports WHERE membership_id = $1',
-          [prepared.context.victimMembershipId],
-        );
-        expect(rows).toBe(0);
-      },
-    },
-    {
-      id: 'API-034 POST /weekly-reports/{id}/confirm',
-      method: 'post',
-      route: 'POST /weekly-reports/:id/confirm',
-      outcome: 'rejected-by-allow-list',
-      injected: { state: 'Finalised', finalised_by: 'SPOOF' },
-      prepare: async () => {
-        const reportId = await createOpenWeeklyReport(studentMembershipId);
-        return {
-          path: `/api/v1/weekly-reports/${reportId}/confirm`,
-          body: { attended_recitation_call: true },
-          token: student.accessToken,
-          context: { reportId },
-        };
-      },
-      assertNotApplied: async (prepared) => {
-        const row: Array<{ state: string; finalised_by: string | null }> =
-          await dataSource.query(
-            'SELECT state, finalised_by FROM weekly_reports WHERE id = $1',
-            [prepared.context.reportId],
-          );
-        expect(row[0].state).toBe('Open');
-        expect(row[0].finalised_by).toBeNull();
       },
     },
   ];

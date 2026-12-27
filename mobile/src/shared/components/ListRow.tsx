@@ -80,6 +80,7 @@ export function ListRow({
         <StatusBadge
           status={badge.status}
           variant={badge.variant}
+          style={{ alignSelf: 'center' }}
           testID={`${testID}-badge`}
         />
       ) : null}

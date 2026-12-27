@@ -56,13 +56,13 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
       "DELETE FROM join_request_ahzab WHERE join_request_id IN (SELECT id FROM join_requests WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com'))",
     );
     await dataSource.query(
-      "DELETE FROM join_requests WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com'))",
+      "DELETE FROM join_requests WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com'))",
     );
     await dataSource.query(
-      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com'))",
+      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com'))",
     );
     await dataSource.query(
-      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR name LIKE '%حلقة فحص الحذف%'",
+      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com') OR name LIKE '%حلقة فحص الحذف%'",
     );
     await dataSource.query(
       "DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@test-delete-group.com')",
@@ -78,10 +78,10 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
     fullName: string | null = null,
     gender: 'Male' | 'Female' | null = null,
   ): Promise<{ accessToken: string; userId: string; userEmail: string }> {
-    if (role === UserRole.Admin) {
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -126,7 +126,6 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
     adminToken: string,
     name: string,
     teacherId: string,
-    assistantId: string,
     gender: 'Male' | 'Female' = 'Male',
     recitationDay = 3,
   ): Promise<GroupListItemDto> {
@@ -138,18 +137,17 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
         gender,
         recitation_day: recitationDay,
         teacher_id: teacherId,
-        assistant_id: assistantId,
       })
       .expect(HttpStatus.CREATED);
 
     return (res.body as { data: GroupListItemDto }).data;
   }
 
-  describe('Valid Group Hard Delete by Admin', () => {
+  describe('Valid Group Hard Delete by Supervisor', () => {
     it('deletes a group with no membership history (204) and removes it from the database', async () => {
       const admin = await registerAndLogin(
         'admin-del@test-delete-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-del-1@test-delete-group.com',
@@ -157,18 +155,11 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
         'الشيخ حسان',
         'Male',
       );
-      const assistant = await registerAndLogin(
-        'assistant-del-1@test-delete-group.com',
-        UserRole.Assistant,
-        'الأستاذ كمال',
-        'Male',
-      );
 
       const group = await createTestGroup(
         admin.accessToken,
         'حلقة فحص الحذف - حذف ناجح بدون سجل',
         teacher.userId,
-        assistant.userId,
       );
 
       // Delete the group
@@ -188,18 +179,12 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
     it('cleans up rejected join_requests in the same transaction and deletes group without FK restriction error', async () => {
       const admin = await registerAndLogin(
         'admin-del@test-delete-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-del-2@test-delete-group.com',
         UserRole.Teacher,
         'الشيخ منذر',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-del-2@test-delete-group.com',
-        UserRole.Assistant,
-        'الأستاذ سامي',
         'Male',
       );
       const applicant = await registerAndLogin(
@@ -213,7 +198,6 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
         admin.accessToken,
         'حلقة فحص الحذف - طلب انضمام مرفوض',
         teacher.userId,
-        assistant.userId,
       );
 
       // Seed a rejected join request for this group (with join_request_ahzab rows)
@@ -228,7 +212,7 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
            10, 'Intermediate', true, true,
            true, 'Memorization', 75.50, 'Rejected', $4, NOW(), NOW()
          )`,
-        [joinRequestId, applicant.userId, group.id, assistant.userId],
+        [joinRequestId, applicant.userId, group.id, admin.userId],
       );
       await dataSource.query(
         `INSERT INTO join_request_ahzab (join_request_id, hizb_number) VALUES ($1, 1), ($2, 2)`,
@@ -260,18 +244,12 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
     it('returns 409 GROUP_HAS_HISTORY when group has an ended/Terminated membership', async () => {
       const admin = await registerAndLogin(
         'admin-del@test-delete-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-del-3@test-delete-group.com',
         UserRole.Teacher,
         'الشيخ بشير',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-del-3@test-delete-group.com',
-        UserRole.Assistant,
-        'الأستاذ وسيم',
         'Male',
       );
       const student = await registerAndLogin(
@@ -285,7 +263,6 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
         admin.accessToken,
         'حلقة فحص الحذف - عضوية منتهية',
         teacher.userId,
-        assistant.userId,
       );
 
       // Seed a Terminated membership row for this group (historical membership per BR-43)
@@ -317,15 +294,11 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
     it('returns 409 GROUP_HAS_HISTORY when group has an Active membership', async () => {
       const admin = await registerAndLogin(
         'admin-del@test-delete-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-del-4@test-delete-group.com',
         UserRole.Teacher,
-      );
-      const assistant = await registerAndLogin(
-        'assistant-del-4@test-delete-group.com',
-        UserRole.Assistant,
       );
       const student = await registerAndLogin(
         'student-del-2@test-delete-group.com',
@@ -336,7 +309,6 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
         admin.accessToken,
         'حلقة فحص الحذف - عضوية نشطة',
         teacher.userId,
-        assistant.userId,
       );
 
       const membershipId = uuidv7();
@@ -357,7 +329,7 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
     it('returns 404 GROUP_NOT_FOUND for non-existent UUID', async () => {
       const admin = await registerAndLogin(
         'admin-del@test-delete-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const randomId = uuidv7();
 
@@ -390,19 +362,6 @@ describe('DELETE /groups/:id (API-018 Integration)', () => {
       await request(app.getHttpServer())
         .delete(`/api/v1/groups/${randomId}`)
         .set('Authorization', `Bearer ${teacher.accessToken}`)
-        .expect(HttpStatus.FORBIDDEN);
-    });
-
-    it('returns 403 Forbidden for Assistant', async () => {
-      const assistant = await registerAndLogin(
-        'assistant-auth-del@test-delete-group.com',
-        UserRole.Assistant,
-      );
-      const randomId = uuidv7();
-
-      await request(app.getHttpServer())
-        .delete(`/api/v1/groups/${randomId}`)
-        .set('Authorization', `Bearer ${assistant.accessToken}`)
         .expect(HttpStatus.FORBIDDEN);
     });
 

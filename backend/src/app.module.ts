@@ -22,12 +22,8 @@ import { IdentityModule } from './modules/identity/identity.module';
 import { GroupsModule } from './modules/groups/groups.module';
 import { EnrollmentModule } from './modules/enrollment/enrollment.module';
 import { MembershipsModule } from './modules/memberships/memberships.module';
-import { PaymentsModule } from './modules/payments/payments.module';
 import { ProgressModule } from './modules/progress/progress.module';
-import { ReportsModule } from './modules/reports/reports.module';
-import { AdministrationModule } from './modules/administration/administration.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
-import { PerformanceModule } from './modules/performance/performance.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { CorrelationIdMiddleware, SharedModule } from './shared';
 
@@ -75,9 +71,6 @@ function flattenValidationErrors(
       isGlobal: true,
     }),
     EventEmitterModule.forRoot(),
-    // APIS §9.8 / NFR-22: two named throttlers, applied per route by
-    // RateLimitGuard — never globally, since `/auth/*` and
-    // `POST /join-requests` are the whole throttled surface for MVP.
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<EnvironmentVariables, true>) =>
@@ -85,10 +78,6 @@ function flattenValidationErrors(
           authPerWindow: config.get('RATE_LIMIT_AUTH_PER_MINUTE', {
             infer: true,
           }),
-          joinRequestsPerWindow: config.get(
-            'RATE_LIMIT_JOIN_REQUESTS_PER_MINUTE',
-            { infer: true },
-          ),
         }),
     }),
     // ADR-024: in-process cron, registered once; jobs live in their modules.
@@ -101,11 +90,7 @@ function flattenValidationErrors(
     EnrollmentModule,
     MembershipsModule,
     ProgressModule,
-    ReportsModule,
-    AdministrationModule,
     NotificationsModule,
-    PaymentsModule,
-    PerformanceModule,
     // Last: API-009 composes the modules above and is imported by none of
     // them (TS §12 — a cross-module orchestrator with no owning module).
     DashboardModule,

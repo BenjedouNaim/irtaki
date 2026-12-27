@@ -11,6 +11,11 @@ const mockReplace = jest.fn();
 const mockBack = jest.fn();
 
 jest.mock('expo-router', () => ({
+  useFocusEffect: function useFocusEffect(effect: () => void) {
+    jest
+      .requireActual<typeof import('react')>('react')
+      .useEffect(effect, [effect]);
+  },
   useRouter: () => ({
     push: mockPush,
     replace: mockReplace,
@@ -29,15 +34,11 @@ describe('GroupsListScreen (SCR-27 / F-GRP-10, Figma 39:106)', () => {
       name: 'حلقة الإمام قالون النموذجية',
       gender: 'Male',
       recitation_day: 5, // الجمعة
-      enrollment_status: 'Open',
+
       lifecycle_state: 'Active',
       teacher: {
         id: 'teacher-1',
         full_name: 'الشيخ محمد المنصوري',
-      },
-      assistant: {
-        id: 'assistant-1',
-        full_name: 'الأستاذ أحمد التونسي',
       },
     },
     {
@@ -45,14 +46,10 @@ describe('GroupsListScreen (SCR-27 / F-GRP-10, Figma 39:106)', () => {
       name: 'حلقة النور والهدى',
       gender: 'Female',
       recitation_day: 2, // الثلاثاء
-      enrollment_status: 'Closed',
+
       lifecycle_state: 'Archived',
       teacher: {
         id: 'teacher-2',
-        full_name: null,
-      },
-      assistant: {
-        id: 'assistant-2',
         full_name: null,
       },
     },
@@ -103,7 +100,7 @@ describe('GroupsListScreen (SCR-27 / F-GRP-10, Figma 39:106)', () => {
       'حلقة الإمام قالون النموذجية',
     );
     expect(getByTestId(`group-row-${ACTIVE_ID}-subtitle`)).toHaveTextContent(
-      'الجمعة · ذكور · الشيخ محمد المنصوري / الأستاذ أحمد التونسي',
+      'الجمعة · ذكور · الشيخ محمد المنصوري',
     );
     expect(getByTestId(`group-row-${ACTIVE_ID}-badge`)).toHaveTextContent(
       'نشطة',
@@ -118,18 +115,6 @@ describe('GroupsListScreen (SCR-27 / F-GRP-10, Figma 39:106)', () => {
     expect(getByTestId(`group-row-${ARCHIVED_ID}-badge`)).toHaveTextContent(
       'مؤرشفة',
     );
-  });
-
-  it('shows "التسجيل مغلق" as the badge of an active group whose enrollment is closed', async () => {
-    jest.spyOn(groupsApi, 'listGroups').mockResolvedValueOnce({
-      data: [{ ...mockGroups[0], enrollment_status: 'Closed' }],
-    });
-
-    const { findByTestId } = render(<GroupsListScreen />);
-
-    expect(
-      await findByTestId(`group-row-${ACTIVE_ID}-badge`),
-    ).toHaveTextContent('التسجيل مغلق');
   });
 
   it('renders the empty state with the create CTA when listGroups returns an empty array', async () => {

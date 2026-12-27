@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import { View, Text, ScrollView, Pressable, TextInput } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
   TopBar,
@@ -18,16 +18,15 @@ import { useThemeColors } from '@/shared/theme/colors';
 import { rowStart } from '@/shared/theme/rtl';
 import { listGroups, GroupListItemFull } from '@/shared/api/groups.client';
 import { ApiError } from '@/shared/api/types';
-import { getRecitationDayName } from '@/features/joinRequests/screens/JoinStepperScreen';
+import { getRecitationDayName } from '@/shared/utils/recitation-day';
 import { formatArabicCount, GROUP_COUNT_FORMS } from '@/shared/utils/format';
 
 /** Figma LifecycleFilter chips (51:549), first chip rightmost (UF §31). */
-type GroupFilter = 'all' | 'active' | 'closed' | 'archived';
+type GroupFilter = 'all' | 'active' | 'archived';
 
 const FILTERS: { key: GroupFilter; label: string }[] = [
   { key: 'all', label: 'الكل' },
   { key: 'active', label: 'نشطة' },
-  { key: 'closed', label: 'التسجيل مغلق' },
   { key: 'archived', label: 'مؤرشفة' },
 ];
 
@@ -35,8 +34,6 @@ function matchesFilter(group: GroupListItemFull, filter: GroupFilter) {
   switch (filter) {
     case 'active':
       return group.lifecycle_state === 'Active';
-    case 'closed':
-      return group.enrollment_status === 'Closed';
     case 'archived':
       return group.lifecycle_state === 'Archived';
     default:
@@ -44,16 +41,12 @@ function matchesFilter(group: GroupListItemFull, filter: GroupFilter) {
   }
 }
 
-/** One badge per row: lifecycle first, then a closed enrollment (Figma 39:144). */
 function rowBadge(group: GroupListItemFull): {
   status: string;
   variant: StatusBadgeVariant;
 } {
   if (group.lifecycle_state === 'Archived') {
     return { status: 'مؤرشفة', variant: 'neutral' };
-  }
-  if (group.enrollment_status === 'Closed') {
-    return { status: 'التسجيل مغلق', variant: 'warning' };
   }
   return { status: 'نشطة', variant: 'success' };
 }
@@ -62,11 +55,7 @@ function rowSubtitle(group: GroupListItemFull): string {
   const day = getRecitationDayName(group.recitation_day);
   const gender = group.gender === 'Male' ? 'ذكور' : 'إناث';
   const teacher = group.teacher?.full_name;
-  const assistant = group.assistant?.full_name;
-  const staff =
-    teacher && assistant
-      ? `${teacher} / ${assistant}`
-      : teacher || assistant || '—';
+  const staff = teacher || '—';
   return `${day} · ${gender} · ${staff}`;
 }
 
@@ -79,7 +68,9 @@ const ADD_HIT_SLOP = { top: 5, bottom: 5, left: 4, right: 4 };
  * `created_at DESC` (APIS §10.4); search and the lifecycle chips narrow the
  * fetched list on the device only.
  */
-export function GroupsListScreen() {
+export function GroupsListScreen({
+  header,
+}: { header?: React.ReactNode } = {}) {
   const router = useRouter();
   const colors = useThemeColors();
   const [groups, setGroups] = useState<GroupListItemFull[]>([]);
@@ -105,9 +96,11 @@ export function GroupsListScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    fetchGroups();
-  }, [fetchGroups]);
+  useFocusEffect(
+    useCallback(() => {
+      void fetchGroups();
+    }, [fetchGroups]),
+  );
 
   const visibleGroups = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -115,7 +108,8 @@ export function GroupsListScreen() {
       (group) =>
         matchesFilter(group, filter) &&
         (needle.length === 0 ||
-          group.name.toLocaleLowerCase().includes(needle)),
+          group.name.toLocaleLowerCase().includes(needle) ||
+          !!group.teacher?.full_name?.toLocaleLowerCase().includes(needle)),
     );
   }, [groups, filter, query]);
 
@@ -209,7 +203,7 @@ export function GroupsListScreen() {
       className="flex-1 bg-canvas dark:bg-canvas-dark"
       testID="groups-list-screen"
     >
-      <TopBar title="المجموعات" testID="groups-list-top-bar" />
+      {!header && <TopBar title="المجموعات" testID="groups-list-top-bar" />}
       <ScrollView
         contentContainerStyle={{
           paddingHorizontal: 16,
@@ -220,6 +214,7 @@ export function GroupsListScreen() {
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
       >
+        {header}
         {/* Head: count (right) · add pill (left) */}
         <View className={`${rowStart} items-center justify-between w-full`}>
           <Text
@@ -257,7 +252,7 @@ export function GroupsListScreen() {
             testID="groups-list-search"
             value={query}
             onChangeText={setQuery}
-            placeholder="ابحث باسم المجموعة"
+            placeholder="ابحث باسم الحلقة أو المعلّم"
             placeholderTextColor={colors.textTertiary}
             textAlign="right"
             returnKeyType="search"

@@ -20,16 +20,11 @@ describe('DeleteGroupUseCase', () => {
     name: 'حلقة قالون',
     gender: 'Male',
     recitation_day: 5,
-    enrollment_status: 'Closed',
     lifecycle_state: 'Active',
     created_at: new Date('2026-08-22T10:00:00Z'),
     teacher: {
       id: '33333333-3333-3333-3333-333333333333',
       full_name: 'الشيخ محمد',
-    },
-    assistant: {
-      id: '44444444-4444-4444-4444-444444444444',
-      full_name: 'الأستاذ أحمد',
     },
   };
 

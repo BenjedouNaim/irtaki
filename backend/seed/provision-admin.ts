@@ -7,13 +7,13 @@ import { AppDataSource } from '../src/database/data-source';
 /**
  * Installation-only operation. The operator supplies the UID copied from
  * Firebase Authentication after the intended administrator signs in with Google.
- * Never assign Admin from a request body, an email match or a provider claim.
+ * Bootstrap only the first supervisor using the verified Firebase UID.
  */
 async function main() {
   const uid = process.argv[2]?.trim();
   if (!uid || !process.env.FCM_SERVICE_ACCOUNT_JSON) {
     throw new Error(
-      'Supply the intended Admin Firebase UID and Firebase service-account configuration.',
+      'Supply the intended Supervisor Firebase UID and Firebase service-account configuration.',
     );
   }
   const account = JSON.parse(process.env.FCM_SERVICE_ACCOUNT_JSON) as {
@@ -47,16 +47,22 @@ async function main() {
     }
     await AppDataSource.initialize();
     await AppDataSource.transaction(async (manager) => {
-      // Serialize the one-time operator operation, while the DB singleton
-      // index remains the final authority.
+      // Serialize first-time setup against concurrent grants.
       await manager.query('LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE');
-      const admins = await manager.query<{ firebase_uid: string }[]>(
-        "SELECT firebase_uid FROM users WHERE role = 'Admin'",
+      const supervisors = await manager.query<
+        { firebase_uid: string; supervisor_scope: string }[]
+      >(
+        'SELECT firebase_uid, supervisor_scope FROM users WHERE supervisor_scope IS NOT NULL',
       );
-      if (admins.length) {
-        if (admins[0].firebase_uid === uid) return;
+      if (supervisors.length) {
+        if (
+          supervisors.some(
+            (s) => s.firebase_uid === uid && s.supervisor_scope === 'Both',
+          )
+        )
+          return;
         throw new Error(
-          'An Admin already exists; refusing to reassign or create another.',
+          'A supervisor already exists; refusing to reassign or create another.',
         );
       }
       const existing = await manager.query<{ id: string; role: string }[]>(
@@ -66,15 +72,15 @@ async function main() {
       if (existing.length) {
         if (existing[0].role !== 'User')
           throw new Error(
-            'Admin must be provisioned at installation, before enrollment or staff assignment.',
+            'Supervisor must be provisioned at installation, before enrollment or staff assignment.',
           );
         await manager.query(
-          "UPDATE users SET role = 'Admin', updated_at = now() WHERE id = $1 AND role = 'User'",
+          "UPDATE users SET role = 'Supervisor', supervisor_scope = 'Both', updated_at = now() WHERE id = $1 AND role = 'User'",
           [existing[0].id],
         );
       } else {
         await manager.query(
-          "INSERT INTO users (id, firebase_uid, email, role, timezone) VALUES ($1, $2, $3, 'Admin', $4)",
+          "INSERT INTO users (id, firebase_uid, email, role, supervisor_scope, timezone) VALUES ($1, $2, $3, 'Supervisor', 'Both', $4)",
           [
             uuidv7(),
             uid,
@@ -84,7 +90,7 @@ async function main() {
         );
       }
     });
-    console.log('Single Admin provisioned.');
+    console.log('Initial supervisor provisioned.');
   } finally {
     if (AppDataSource.isInitialized) await AppDataSource.destroy();
     await deleteApp(app);
@@ -94,7 +100,7 @@ async function main() {
 void main().catch(() => {
   // Neither provider responses nor database credentials should appear in logs.
   console.error(
-    'Admin provisioning failed. Confirm the Firebase UID, service-account permissions, and that no different Admin exists.',
+    'Supervisor provisioning failed. Confirm the Firebase UID, service-account permissions, and that no different Supervisor exists.',
   );
   process.exitCode = 1;
 });

@@ -1,3 +1,4 @@
+import type { SupervisorScope } from '../../domain/user-role.enum';
 import { UserRole } from '../../domain/user-role.enum';
 
 export class UserListItemDto {
@@ -5,6 +6,10 @@ export class UserListItemDto {
   email!: string;
   full_name!: string | null;
   role!: UserRole;
+  group?: { id: string; name: string; membership_id: string };
+  gender?: string;
+  onboarded?: boolean;
+  supervisor_scope?: SupervisorScope;
 }
 
 /**

@@ -16,7 +16,7 @@ const UUID_REGEX =
  *
  * Enforces scope via a single indexed SQL lookup before the controller handler runs:
  * - Malformed UUID in route parameter: returns 404 NOT_FOUND (APIS §9.6)
- * - Admin: bypasses ScopeGuard by early-return true (DEC-C07)
+ * - Supervisor: bypasses ScopeGuard by early-return true (DEC-C07)
  * - Teacher: verifies membership belongs to teacher's assigned group; returns uniform 403
  *   if out-of-scope or non-existent (SA §14 / NFR-20 to prevent ID enumeration)
  */
@@ -46,8 +46,8 @@ export class MembershipProgressScopeGuard implements CanActivate {
       return false;
     }
 
-    // DEC-C07: Admin has system-wide read access; bypasses ScopeGuard by early-return
-    if (user.role === UserRole.Admin) {
+    // The global ScopeGuard already checked the membership’s group gender.
+    if (user.role === UserRole.Supervisor) {
       return true;
     }
 
@@ -76,7 +76,7 @@ export class MembershipProgressScopeGuard implements CanActivate {
       return true;
     }
 
-    // RolesGuard (@Roles(UserRole.Admin, UserRole.Teacher)) blocks other roles upstream.
+    // RolesGuard (@Roles(UserRole.Supervisor, UserRole.Teacher)) blocks other roles upstream.
     // Defense-in-depth fallback:
     throw new ForbiddenException({
       statusCode: 403,

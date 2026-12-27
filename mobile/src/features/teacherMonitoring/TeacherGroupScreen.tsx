@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/shared/auth';
 import React, { useState } from 'react';
 import {
   View,
@@ -18,7 +19,7 @@ import {
 import { typography } from '@/shared/theme/typography';
 import { arabicText } from '@/shared/theme/arabicText';
 import { rowStart } from '@/shared/theme/rtl';
-import { ARABIC_WEEKDAYS } from '@/features/dailyReports/utils/arabicDate';
+import { ARABIC_WEEKDAYS } from '@/shared/utils/arabicDate';
 import { useTeacherGroup } from './monitoringQueries';
 import { ActivityWeekArrow } from '@/features/studentActivities/activity-week-picker';
 import {
@@ -28,6 +29,7 @@ import {
   weekTitle,
 } from '@/features/studentActivities/activity-history-copy';
 export function TeacherGroupScreen({ id }: { id: string }) {
+  const readOnly = useAuthStore((s) => s.role === 'Supervisor');
   const [offset, setOffset] = useState(0);
   const { width } = useWindowDimensions();
   const query = useTeacherGroup(id, offset),
@@ -93,7 +95,7 @@ export function TeacherGroupScreen({ id }: { id: string }) {
                   </View>
                 </View>
                 <Button
-                  label="تسجيل الحضور"
+                  label={readOnly ? 'عرض الحضور' : 'تسجيل الحضور'}
                   variant="outline"
                   size="small"
                   className="px-2.5"

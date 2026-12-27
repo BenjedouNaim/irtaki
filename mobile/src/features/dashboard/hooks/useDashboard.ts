@@ -5,12 +5,6 @@ import {
 } from '@/shared/api/dashboard.client';
 import { useAuthStore } from '@/shared/auth';
 
-/**
- * Query key root for API-009 (`['me','dashboard']`). Exported so a mutation
- * that changes what a home screen shows can invalidate it — submitting a
- * daily report flips the Student CTA, recording a payment moves an
- * Assistant's follow-up count (TS §26).
- */
 export const DASHBOARD_QUERY_KEY = ['me', 'dashboard'] as const;
 
 /** Account-scoped key — no dashboard may leak across sessions. */

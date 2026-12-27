@@ -8,7 +8,7 @@ import { AppModule } from '../../src/app.module';
 import type { TeacherMonitoringUseCase } from '../../src/modules/progress/application/teacher-monitoring.use-case';
 import type { TeacherDashboardDto } from '../../src/modules/dashboard/application/get-dashboard/dashboard-response.dto';
 import { StudentActivitiesUseCase } from '../../src/modules/progress/application/student-activities.use-case';
-import { addDays } from '../../src/modules/reports/domain/local-date';
+import { addDays } from '../../src/shared/calendar/local-date';
 import { signInFixture } from '../shared/firebase-fixtures';
 import { stopScheduledJobs } from '../shared/scheduled-jobs';
 
@@ -50,14 +50,15 @@ describe('Onboarding — roster claim and registration', () => {
       await Test.createTestingModule({ imports: [AppModule] }).compile()
     ).createNestApplication();
     app.setGlobalPrefix('api/v1');
-    await app.init();
+    // Keep one listener alive across concurrent Supertest requests.
+    await app.listen(0, '127.0.0.1');
     stopScheduledJobs(app);
     db = app.get(DataSource);
     const recitationDay = ((new Date().getUTCDay() + 2) % 7) + 1;
     await db.query(
-      `INSERT INTO groups (id,name,gender,recitation_day,enrollment_status,lifecycle_state,teacher_id,assistant_id,created_by)
-      SELECT $1,$2,'Male',$3,'Closed','Active', t.id,a.id,d.id FROM users t, users a, users d
-      WHERE t.email='teacher1@irtaki.tn' AND a.email='assistant1@irtaki.tn' AND d.role='Admin'`,
+      `INSERT INTO groups (id,name,gender,recitation_day,enrollment_status,lifecycle_state,teacher_id,created_by)
+      SELECT $1,$2,'Male',$3,'Closed','Active', t.id,d.id FROM users t, users d
+      WHERE t.email='teacher1@irtaki.tn' AND d.role='Supervisor' AND d.supervisor_scope='Both' LIMIT 1`,
       [groupId, `Onboarding ${groupId}`, recitationDay],
     );
   });
@@ -386,7 +387,7 @@ describe('Onboarding — roster claim and registration', () => {
       [student.id],
     );
     const staff = await db.query<Array<{ email: string }>>(
-      "SELECT email FROM users WHERE email IN ('teacher1@irtaki.tn','assistant1@irtaki.tn') OR role='Admin'",
+      "SELECT email FROM users WHERE email = 'teacher1@irtaki.tn' OR role='Supervisor'",
     );
     for (const person of staff) {
       const { body } = await signInFixture(app, person.email);
@@ -412,18 +413,13 @@ describe('Onboarding — roster claim and registration', () => {
           await http()
             .get(path)
             .set('Authorization', `Bearer ${body.access_token}`)
-            .expect(403);
+            .expect(body.supervisor_scope === 'Female' ? 403 : 200);
       }
       if (person.email === 'teacher1@irtaki.tn')
         await http()
           .get(`/api/v1/memberships/${member.id}/performance`)
           .set('Authorization', `Bearer ${body.access_token}`)
-          .expect(200)
-          .expect((r) => {
-            expect(r.body).toMatchObject({
-              data: { commitment_score: null, day_breakdown: { no_report: 0 } },
-            });
-          });
+          .expect(404);
     }
     const { body: teacher } = await signInFixture(app, 'teacher1@irtaki.tn');
     await link('+21620123461'); // unclaimed roster numbers must not count.
@@ -687,7 +683,9 @@ describe('Onboarding — roster claim and registration', () => {
       ...payload,
       birth_date: '2000-02-31',
     }).expect(422);
-    await post(user.access_token, { ...payload, role: 'Admin' }).expect(422);
+    await post(user.access_token, { ...payload, role: 'Supervisor' }).expect(
+      422,
+    );
     expect(
       (
         await db.query<{ claimed_by: string | null }[]>(
@@ -910,5 +908,129 @@ describe('Onboarding — roster claim and registration', () => {
       .set('Authorization', `Bearer ${otherStudent.access_token}`)
       .expect(200)
       .expect((r) => expect(r.body).toMatchObject({ attendance: false }));
+  });
+  it('reviews completed requests, assigns once and restricts supervision to scoped reads', async () => {
+    const admin = await signInFixture(app, 'admin@irtaki.tn');
+    const supervisor = await signIn(),
+      candidate = await signIn(),
+      unfinished = await signIn();
+    await db.query(
+      "UPDATE users SET role='Supervisor',supervisor_scope='Female' WHERE id=$1",
+      [supervisor.id],
+    );
+    const auth = 'Bearer ' + admin.body.access_token,
+      other = 'Bearer ' + supervisor.access_token;
+    await post(candidate.access_token, {
+      ...base,
+      phone_number: '+21621111111',
+      existing_student: false,
+      program_coverage: [],
+    }).expect(200);
+    const review = '/api/v1/onboarding/' + candidate.id;
+    await http().get(review).set('Authorization', other).expect(404);
+    await http().get(review).set('Authorization', auth).expect(200);
+    await http()
+      .get('/api/v1/onboarding/' + unfinished.id)
+      .set('Authorization', auth)
+      .expect(404);
+    const list = async () =>
+      (
+        await http()
+          .get('/api/v1/users?view=requests&limit=100')
+          .set('Authorization', auth)
+          .expect(200)
+      ).body as { data: { id: string }[] };
+    expect((await list()).data.map((r) => r.id)).toContain(candidate.id);
+    expect((await list()).data.map((r) => r.id)).not.toContain(unfinished.id);
+    const place = (token: string) =>
+      http()
+        .patch(review + '/group')
+        .set('Authorization', token)
+        .send({ group_id: groupId });
+    await place(other).expect(404);
+    const attempts = await Promise.all([place(auth), place(auth)]);
+    expect(attempts.map((a) => a.status).sort()).toEqual([200, 409]);
+    expect((await list()).data.map((r) => r.id)).not.toContain(candidate.id);
+    const [member] = await db.query<{ id: string }[]>(
+      'SELECT id FROM memberships WHERE user_id=$1',
+      [candidate.id],
+    );
+    const attendance = '/api/v1/groups/' + groupId + '/attendance';
+    for (const path of [
+      attendance,
+      '/api/v1/groups/' + groupId + '/activities',
+      '/api/v1/memberships/' + member.id + '/activities',
+    ]) {
+      await http().get(path).set('Authorization', other).expect(403);
+      await http().get(path).set('Authorization', auth).expect(200);
+    }
+    await http()
+      .put(attendance)
+      .set('Authorization', auth)
+      .send({})
+      .expect(403);
+
+    const next = uuidv7();
+    await db.query(
+      `INSERT INTO groups(id,name,gender,recitation_day,teacher_id,created_by)
+    SELECT $1,$2,gender,recitation_day % 7 + 1,teacher_id,created_by FROM groups WHERE id=$3`,
+      [next, 'Transfer ' + next, groupId],
+    );
+    try {
+      const move = (from: string, to: string) =>
+        http()
+          .patch(review + '/group')
+          .set('Authorization', auth)
+          .send({ group_id: to, from_group_id: from });
+      await db.query(
+        'UPDATE memberships SET started_at=CURRENT_DATE-28 WHERE id=$1',
+        [member.id],
+      );
+      const prior = await http()
+        .get(attendance + '?week_offset=1')
+        .set('Authorization', auth)
+        .expect(200);
+      const original = (prior.body as { week_start: string }).week_start;
+      await db.query(
+        'INSERT INTO student_weekly_attendance VALUES ($1,$2,false)',
+        [member.id, original],
+      );
+      await move(groupId, next).expect(200, { membership_id: member.id });
+      const afterTransfer = async (present: boolean) => {
+        const roster = await http()
+          .get('/api/v1/groups/' + next + '/attendance?week_offset=1')
+          .set('Authorization', auth)
+          .expect(200);
+        expect(roster.body).toMatchObject({
+          students: [{ membership_id: member.id, present }],
+        });
+        for (const [path, token] of [
+          ['/api/v1/memberships/' + member.id + '/activities', auth],
+          ['/api/v1/me/activities/history', 'Bearer ' + candidate.access_token],
+        ]) {
+          await http()
+            .get(path + '?week_offset=1')
+            .set('Authorization', token)
+            .expect(200)
+            .expect((r) =>
+              expect(r.body).toMatchObject({ attendance: present }),
+            );
+        }
+      };
+      await afterTransfer(false);
+      await db.query(
+        'INSERT INTO student_weekly_attendance VALUES ($1,$2,true)',
+        [member.id, addDays(original, 1)],
+      );
+      await afterTransfer(true);
+      await move(groupId, next).expect(409);
+      await move(next, groupId).expect(200, { membership_id: member.id });
+    } finally {
+      await db.query('UPDATE memberships SET group_id=$1 WHERE group_id=$2', [
+        groupId,
+        next,
+      ]);
+      await db.query('DELETE FROM groups WHERE id=$1', [next]);
+    }
   });
 });

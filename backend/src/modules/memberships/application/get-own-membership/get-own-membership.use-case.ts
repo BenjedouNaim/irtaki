@@ -29,7 +29,6 @@ export class GetOwnMembershipUseCase {
           id: membership.group.id,
           name: membership.group.name,
           recitation_day: membership.group.recitationDay,
-          enrollment_status: membership.group.enrollmentStatus,
         },
         started_at: membership.startedAt,
         state: membership.state,

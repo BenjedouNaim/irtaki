@@ -10,7 +10,7 @@ import { LOGIN_ROUTE, homeRouteForRole } from './roleHome';
  * Rendered by the entry route `app/index.tsx`. It reads the authenticated
  * role from the session — never from a server-supplied route hint, which
  * TSQ-02 dropped — and redirects to that role's Home: User → SCR-05,
- * Student → SCR-08, Assistant → SCR-17, Teacher → SCR-22, Admin → SCR-26.
+ * Each authenticated role has one home route.
  * An unauthenticated caller goes to SCR-01 Login.
  *
  * It redirects rather than rendering a stack directly: the app is an

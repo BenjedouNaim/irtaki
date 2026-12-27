@@ -93,10 +93,8 @@ export class UpdateGroupNameUseCase {
         name: updatedGroup.name,
         gender: updatedGroup.gender,
         recitation_day: updatedGroup.recitation_day,
-        enrollment_status: updatedGroup.enrollment_status,
         lifecycle_state: updatedGroup.lifecycle_state,
         teacher: updatedGroup.teacher,
-        assistant: updatedGroup.assistant,
       },
     };
   }

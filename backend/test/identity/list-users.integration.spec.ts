@@ -69,10 +69,10 @@ describe('GET /users (API-053 Integration)', () => {
     role: UserRole = UserRole.User,
     fullName: string | null = null,
   ): Promise<{ accessToken: string; userId: string; userEmail: string }> {
-    if (role === UserRole.Admin) {
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -113,11 +113,11 @@ describe('GET /users (API-053 Integration)', () => {
     };
   }
 
-  describe('Admin filtering by role', () => {
+  describe('Supervisor filtering by role', () => {
     it('returns only Teacher users when role=Teacher query param is passed', async () => {
       const admin = await registerAndLogin(
         'admin-list@test-list-users.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-filter@test-list-users.com',
@@ -125,8 +125,8 @@ describe('GET /users (API-053 Integration)', () => {
         'الشيخ عبد الله',
       );
       await registerAndLogin(
-        'assistant-filter@test-list-users.com',
-        UserRole.Assistant,
+        'other-filter@test-list-users.com',
+        UserRole.User,
         'الأستاذ مروان',
       );
 
@@ -148,42 +148,10 @@ describe('GET /users (API-053 Integration)', () => {
       expect(body.data.every((u) => u.role === UserRole.Teacher)).toBe(true);
     });
 
-    it('returns only Assistant users when role=Assistant query param is passed', async () => {
-      const admin = await registerAndLogin(
-        'admin-list@test-list-users.com',
-        UserRole.Admin,
-      );
-      const assistant = await registerAndLogin(
-        'assistant-filter-2@test-list-users.com',
-        UserRole.Assistant,
-        'الأستاذ حسام',
-      );
-
-      const res = await request(app.getHttpServer())
-        .get('/api/v1/users?role=Assistant')
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .expect(HttpStatus.OK);
-
-      const body = res.body as ListUsersBody;
-      expect(Array.isArray(body.data)).toBe(true);
-
-      const returnedAssistant = body.data.find(
-        (u) => u.id === assistant.userId,
-      );
-      expect(returnedAssistant).toBeDefined();
-      expect(returnedAssistant?.email).toBe(
-        'assistant-filter-2@test-list-users.com',
-      );
-      expect(returnedAssistant?.full_name).toBe('الأستاذ حسام');
-      expect(returnedAssistant?.role).toBe(UserRole.Assistant);
-
-      expect(body.data.every((u) => u.role === UserRole.Assistant)).toBe(true);
-    });
-
     it('returns all users when role query param is omitted', async () => {
       const admin = await registerAndLogin(
         'admin-list@test-list-users.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const res = await request(app.getHttpServer())
         .get('/api/v1/users')
@@ -198,7 +166,7 @@ describe('GET /users (API-053 Integration)', () => {
     it('returns 422 Unprocessable Entity when role query param is invalid', async () => {
       const admin = await registerAndLogin(
         'admin-list@test-list-users.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
 
       await request(app.getHttpServer())
@@ -241,7 +209,7 @@ describe('GET /users (API-053 Integration)', () => {
         },
         {
           email: 'page-4@test-list-users.com',
-          role: UserRole.Assistant,
+          role: UserRole.Student,
           createdAt: '2099-01-04T10:00:00.000000Z',
         },
         {
@@ -266,7 +234,7 @@ describe('GET /users (API-053 Integration)', () => {
     beforeAll(async () => {
       const admin = await registerAndLogin(
         'admin-list@test-list-users.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       adminToken = admin.accessToken;
 
@@ -312,12 +280,7 @@ describe('GET /users (API-053 Integration)', () => {
           .map((u) => u.role),
       );
       expect(rolesSeen).toEqual(
-        new Set([
-          UserRole.User,
-          UserRole.Student,
-          UserRole.Teacher,
-          UserRole.Assistant,
-        ]),
+        new Set([UserRole.User, UserRole.Student, UserRole.Teacher]),
       );
     });
 
@@ -403,18 +366,6 @@ describe('GET /users (API-053 Integration)', () => {
       await request(app.getHttpServer())
         .get('/api/v1/users')
         .set('Authorization', `Bearer ${teacher.accessToken}`)
-        .expect(HttpStatus.FORBIDDEN);
-    });
-
-    it('returns 403 Forbidden for Assistant role', async () => {
-      const assistant = await registerAndLogin(
-        'assistant-auth@test-list-users.com',
-        UserRole.Assistant,
-      );
-
-      await request(app.getHttpServer())
-        .get('/api/v1/users')
-        .set('Authorization', `Bearer ${assistant.accessToken}`)
         .expect(HttpStatus.FORBIDDEN);
     });
 

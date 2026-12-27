@@ -102,7 +102,7 @@ describe('GET /me/progress (F-PRG-02 / API-041 Integration)', () => {
       `DELETE FROM groups
        WHERE name LIKE $1
           OR teacher_id IN (SELECT id FROM users WHERE email LIKE $2)
-          OR assistant_id IN (SELECT id FROM users WHERE email LIKE $2)
+
           OR created_by IN (SELECT id FROM users WHERE email LIKE $2)`,
       [`${testGroupPrefix}%`, `%${testEmailDomain}`],
     );
@@ -116,11 +116,11 @@ describe('GET /me/progress (F-PRG-02 / API-041 Integration)', () => {
   }
 
   async function registerAndLogin(role: UserRole): Promise<TestActor> {
-    // If role is Admin, respect DB-UQ-08 (single admin system-wide)
-    if (role === UserRole.Admin) {
+    // If role is Supervisor, respect DB-UQ-08 (single admin system-wide)
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -152,15 +152,14 @@ describe('GET /me/progress (F-PRG-02 / API-041 Integration)', () => {
 
   async function createGroup(): Promise<string> {
     const teacher = await registerAndLogin(UserRole.Teacher);
-    const assistant = await registerAndLogin(UserRole.Assistant);
     const id = uuidv7();
     await dataSource.query(
       `INSERT INTO groups (
          id, name, gender, recitation_day, enrollment_status,
-         lifecycle_state, teacher_id, assistant_id, created_by,
+         lifecycle_state, teacher_id,  created_by,
          created_at, updated_at
-       ) VALUES ($1, $2, 'Male', 4, 'Closed', 'Active', $3, $4, $3, now(), now())`,
-      [id, `${testGroupPrefix} ${uuidv7()}`, teacher.userId, assistant.userId],
+       ) VALUES ($1, $2, 'Male', 4, 'Closed', 'Active', $3, $3, now(), now())`,
+      [id, `${testGroupPrefix} ${uuidv7()}`, teacher.userId],
     );
     return id;
   }
@@ -353,20 +352,18 @@ describe('GET /me/progress (F-PRG-02 / API-041 Integration)', () => {
       .expect(HttpStatus.UNAUTHORIZED);
   });
 
-  it.each([
-    UserRole.User,
-    UserRole.Teacher,
-    UserRole.Assistant,
-    UserRole.Admin,
-  ])('returns 403 SCOPE_DENIED for the %s role', async (role) => {
-    const actor = await registerAndLogin(role);
+  it.each([UserRole.User, UserRole.Teacher, UserRole.Supervisor])(
+    'returns 403 SCOPE_DENIED for the %s role',
+    async (role) => {
+      const actor = await registerAndLogin(role);
 
-    const response = await request(app.getHttpServer())
-      .get('/api/v1/me/progress')
-      .set('Authorization', `Bearer ${actor.accessToken}`)
-      .expect(HttpStatus.FORBIDDEN);
+      const response = await request(app.getHttpServer())
+        .get('/api/v1/me/progress')
+        .set('Authorization', `Bearer ${actor.accessToken}`)
+        .expect(HttpStatus.FORBIDDEN);
 
-    expect(response.body.statusCode).toBe(HttpStatus.FORBIDDEN);
-    expect(response.body.error).toBe('SCOPE_DENIED');
-  });
+      expect(response.body.statusCode).toBe(HttpStatus.FORBIDDEN);
+      expect(response.body.error).toBe('SCOPE_DENIED');
+    },
+  );
 });

@@ -26,8 +26,7 @@ import { ApiError } from '@/shared/api/types';
 import { StaffReassignmentPanel } from '../components/StaffReassignmentPanel';
 import { GroupLifecyclePanel } from '../components/GroupLifecyclePanel';
 import { DeleteGroupPanel } from '../components/DeleteGroupPanel';
-import { EnrollmentToggle } from '../components/EnrollmentToggle';
-import { getRecitationDayName } from '@/features/joinRequests/screens/JoinStepperScreen';
+import { getRecitationDayName } from '@/shared/utils/recitation-day';
 
 export interface GroupDetailScreenProps {
   groupId: string;
@@ -195,19 +194,8 @@ export function GroupDetailScreen({ groupId }: GroupDetailScreenProps) {
                   }
                   testID="group-detail-lifecycle-badge"
                 />
-                <StatusBadge
-                  status={
-                    group.enrollment_status === 'Open'
-                      ? 'التسجيل مفتوح'
-                      : 'التسجيل مغلق'
-                  }
-                  variant={
-                    group.enrollment_status === 'Open' ? 'success' : 'neutral'
-                  }
-                  testID="group-detail-enrollment-badge"
-                />
               </View>
-              {role === 'Admin' && !isEditing ? (
+              {role === 'Supervisor' && !isEditing ? (
                 <Pressable
                   onPress={handleStartEditing}
                   hitSlop={RENAME_HIT_SLOP}
@@ -280,15 +268,42 @@ export function GroupDetailScreen({ groupId }: GroupDetailScreenProps) {
               </View>
             ) : null}
 
-            {role === 'Admin' ? (
+            {role === 'Supervisor' ? (
               <>
+                {group.lifecycle_state === 'Active' && (
+                  <ListRow
+                    title="نشاط الطلاب والحضور"
+                    leadingIcon="chart"
+                    onPress={() =>
+                      router.push({
+                        pathname: '/(app)/teacher/groups/[id]/roster',
+                        params: { id: groupId },
+                      })
+                    }
+                  />
+                )}
+                {group.lifecycle_state === 'Active' && (
+                  <ListRow
+                    title="إسناد طالب"
+                    leadingIcon="user-plus"
+                    onPress={() =>
+                      router.push({
+                        pathname: '/(app)/admin/users',
+                        params: {
+                          group: groupId,
+                          name: group.name,
+                          gender: group.gender,
+                        },
+                      })
+                    }
+                  />
+                )}
                 <StaffReassignmentPanel
                   groupId={groupId}
                   currentTeacher={group.teacher}
-                  currentAssistant={group.assistant}
                   onReassigned={(updatedGroup) => {
                     setGroup(updatedGroup);
-                    setToastMessage('تم إعادة إسناد الطاقم');
+                    setToastMessage('تم تغيير المعلّم');
                   }}
                 />
                 <ListRow
@@ -322,18 +337,6 @@ export function GroupDetailScreen({ groupId }: GroupDetailScreenProps) {
                   }}
                 />
               </>
-            ) : null}
-
-            {role === 'Teacher' ? (
-              <EnrollmentToggle
-                groupId={groupId}
-                enrollmentStatus={group.enrollment_status}
-                onToggled={(newStatus) => {
-                  setGroup((prev) =>
-                    prev ? { ...prev, enrollment_status: newStatus } : null,
-                  );
-                }}
-              />
             ) : null}
           </>
         ) : null}

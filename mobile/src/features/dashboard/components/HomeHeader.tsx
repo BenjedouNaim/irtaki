@@ -2,10 +2,7 @@ import React from 'react';
 import { View, Text, Pressable } from 'react-native';
 import { Icon } from '@/shared/components/Icon';
 import { SkeletonBlock } from '@/shared/components/SkeletonRow';
-import {
-  ARABIC_WEEKDAYS,
-  greetingForHour,
-} from '@/features/dailyReports/utils/arabicDate';
+import { ARABIC_WEEKDAYS, greetingForHour } from '@/shared/utils/arabicDate';
 import { typography } from '@/shared/theme/typography';
 import { arabicText } from '@/shared/theme/arabicText';
 import { itemsStart, rowStart } from '@/shared/theme/rtl';
