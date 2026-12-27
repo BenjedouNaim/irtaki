@@ -4,7 +4,6 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { USER_REPOSITORY } from './domain/user.repository.interface';
 import { FIREBASE_IDENTITY } from './domain/firebase-identity.interface';
 import { UserTypeOrmEntity } from './infrastructure/user.typeorm-entity';
-import { AuditEntryTypeOrmEntity } from './infrastructure/audit-entry.typeorm-entity';
 import { UserRepository } from './infrastructure/user.repository';
 import { FirebaseIdentity } from './infrastructure/firebase-identity';
 import { GoogleSignInUseCase } from './application/google-sign-in/google-sign-in.use-case';
@@ -17,10 +16,7 @@ import { MeController } from './presentation/me.controller';
 import { UsersController } from './presentation/users.controller';
 
 @Module({
-  imports: [
-    ConfigModule,
-    TypeOrmModule.forFeature([UserTypeOrmEntity, AuditEntryTypeOrmEntity]),
-  ],
+  imports: [ConfigModule, TypeOrmModule.forFeature([UserTypeOrmEntity])],
   controllers: [AuthController, MeController, UsersController],
   providers: [
     { provide: USER_REPOSITORY, useClass: UserRepository },

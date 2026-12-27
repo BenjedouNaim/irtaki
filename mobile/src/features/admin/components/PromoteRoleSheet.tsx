@@ -1,3 +1,4 @@
+import { SCOPE_LABELS, SupervisorScope } from '@/shared/auth/types';
 import React from 'react';
 import { Modal, View, Text, Pressable } from 'react-native';
 import { Banner, Button, Icon, SheetHandle } from '@/shared/components';
@@ -17,12 +18,12 @@ export const PROMOTABLE_ROLE_OPTIONS: ReadonlyArray<{
   {
     role: 'Teacher',
     label: 'معلّم',
-    caption: 'الأداء والتقارير والتسجيل',
+    caption: 'متابعة الطلاب والتسميع',
   },
   {
-    role: 'Assistant',
-    label: 'مساعد',
-    caption: 'طلبات الانضمام والمدفوعات',
+    role: 'Supervisor',
+    label: 'مشرف',
+    caption: 'إدارة الحلقات والمستخدمين',
   },
 ];
 
@@ -45,6 +46,10 @@ const SHEET_SHADOW = {
 
 export interface PromoteRoleSheetProps {
   visible: boolean;
+  canGrantSupervisor: boolean;
+  canGrantTeacher?: boolean;
+  scope: SupervisorScope | null;
+  onSelectScope: (scope: SupervisorScope) => void;
   /** Display name of the user being promoted, already resolved by the caller. */
   userName: string;
   /** `null` until the Admin picks one — the CTA stays disabled meanwhile. */
@@ -68,6 +73,10 @@ export interface PromoteRoleSheetProps {
  */
 export function PromoteRoleSheet({
   visible,
+  canGrantSupervisor,
+  canGrantTeacher = true,
+  scope,
+  onSelectScope,
   userName,
   selectedRole,
   onSelectRole,
@@ -111,7 +120,7 @@ export function PromoteRoleSheet({
             <Text
               className={`w-full ${typography.bodySm} text-right text-fg-secondary dark:text-fg-secondary-dark`}
             >
-              اختر الدور. الترقية باتجاه واحد في هذه النسخة — لا تنزيل.
+              اختر الدور الذي تريد منحه لهذا المستخدم.
             </Text>
           </View>
 
@@ -120,7 +129,9 @@ export function PromoteRoleSheet({
           ) : null}
 
           <View className={`${rowStart} w-full items-stretch gap-2.5`}>
-            {PROMOTABLE_ROLE_OPTIONS.map((option) => {
+            {PROMOTABLE_ROLE_OPTIONS.filter((o) =>
+              o.role === 'Teacher' ? canGrantTeacher : canGrantSupervisor,
+            ).map((option) => {
               const isSelected = selectedRole === option.role;
               return (
                 <Pressable
@@ -172,10 +183,48 @@ export function PromoteRoleSheet({
             })}
           </View>
 
+          {selectedRole === 'Supervisor' && canGrantSupervisor && (
+            <View className="gap-2 w-full">
+              <Text
+                className={`${typography.headingSm} text-right text-fg dark:text-fg-dark`}
+              >
+                نطاق الإشراف
+              </Text>
+              <View className={`${rowStart} w-full gap-2`}>
+                {(Object.keys(SCOPE_LABELS) as SupervisorScope[]).map(
+                  (value) => (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="radio"
+                      accessibilityState={{
+                        selected: scope === value,
+                        disabled: busy,
+                      }}
+                      disabled={busy}
+                      testID={`${testID}-scope-${value}`}
+                      onPress={() => onSelectScope(value)}
+                      className={`flex-1 items-center rounded-lg border py-3 ${scope === value ? 'border-line-brand bg-primary-subtle dark:bg-primary-subtle-dark' : 'border-line dark:border-line-dark'}`}
+                    >
+                      <Text
+                        className={`${typography.bodySm} text-fg dark:text-fg-dark`}
+                      >
+                        {SCOPE_LABELS[value]}
+                      </Text>
+                    </Pressable>
+                  ),
+                )}
+              </View>
+            </View>
+          )}
           <Button
             label="متابعة"
             onPress={onContinue}
-            disabled={selectedRole === null || busy}
+            disabled={
+              selectedRole === null ||
+              (selectedRole === 'Supervisor' &&
+                (!scope || !canGrantSupervisor)) ||
+              busy
+            }
             loading={busy}
             testID={`${testID}-continue`}
             className="w-full"

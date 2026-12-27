@@ -54,7 +54,7 @@ jest.mock('@/shared/api/memberships.client', () => ({
 }));
 
 const data = {
-  eventType: 'N-03',
+  eventType: 'N-08',
   resourceId: '019a0000-0000-7000-8000-000000000001',
 };
 const accessToken = `e30.${Buffer.from(JSON.stringify({ sub: 'user-1', role: 'Student' })).toString('base64url')}.signature`;

@@ -1,5 +1,5 @@
-import { addDays } from '../../reports/domain/local-date';
-import { computeEffectiveWindow } from '../../reports/domain/weekly-metrics-calculator';
+import { addDays } from '../../../shared/calendar/local-date';
+import { computeEffectiveWindow } from './effective-window';
 import {
   DUE_SOON_WINDOW_DAYS,
   PaymentCycle,

@@ -12,7 +12,7 @@ import {
   purgeNotificationLog,
   stopScheduledJobs,
 } from '../shared/scheduled-jobs';
-import { localDateInTimezone } from '../../src/modules/reports/domain/local-date';
+import { localDateInTimezone } from '../../src/shared/calendar/local-date';
 
 interface TestActor {
   accessToken: string;
@@ -136,7 +136,7 @@ describe('DELETE /memberships/:id (F-MEM-03 / API-027 Integration)', () => {
       `DELETE FROM groups
        WHERE name LIKE $1
           OR teacher_id IN (SELECT id FROM users WHERE email LIKE $2)
-          OR assistant_id IN (SELECT id FROM users WHERE email LIKE $2)
+
           OR created_by IN (SELECT id FROM users WHERE email LIKE $2)`,
       [`${testGroupPrefix}%`, `%${testEmailDomain}`],
     );
@@ -155,11 +155,11 @@ describe('DELETE /memberships/:id (F-MEM-03 / API-027 Integration)', () => {
   ): Promise<TestActor> {
     const email = `${role.toLowerCase()}-${uuidv7()}${testEmailDomain}`;
 
-    // Reuse a single Admin row via the password-reset trick (house pattern)
-    if (role === UserRole.Admin) {
+    // Reuse a single Supervisor row via the password-reset trick (house pattern)
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -198,30 +198,26 @@ describe('DELETE /memberships/:id (F-MEM-03 / API-027 Integration)', () => {
 
   async function seedStaff(): Promise<{
     teacher: TestActor;
-    assistant: TestActor;
   }> {
     const teacher = await registerAndLogin(UserRole.Teacher);
-    const assistant = await registerAndLogin(UserRole.Assistant);
-    return { teacher, assistant };
+    return { teacher };
   }
 
   async function seedGroup(params: {
     teacherId: string;
-    assistantId: string;
     createdBy: string;
   }): Promise<string> {
     const groupId = uuidv7();
     await dataSource.query(
       `INSERT INTO groups (
          id, name, gender, recitation_day, enrollment_status,
-         lifecycle_state, teacher_id, assistant_id, created_by,
+         lifecycle_state, teacher_id,  created_by,
          created_at, updated_at
-       ) VALUES ($1, $2, 'Male', 4, 'Closed', 'Active', $3, $4, $5, now(), now())`,
+       ) VALUES ($1, $2, 'Male', 4, 'Closed', 'Active', $3, $4, now(), now())`,
       [
         groupId,
         `${testGroupPrefix} ${uuidv7()}`,
         params.teacherId,
-        params.assistantId,
         params.createdBy,
       ],
     );
@@ -338,13 +334,12 @@ describe('DELETE /memberships/:id (F-MEM-03 / API-027 Integration)', () => {
     );
   }
 
-  describe('Admin terminates a student (happy path / UC-12)', () => {
+  describe('Supervisor terminates a student (happy path / UC-12)', () => {
     it('returns 200 with the API-027 envelope and soft-deletes reports/payments/join-request while keeping coverage intervals', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const staff = await seedStaff();
       const groupId = await seedGroup({
         teacherId: staff.teacher.userId,
-        assistantId: staff.assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -449,11 +444,10 @@ describe('DELETE /memberships/:id (F-MEM-03 / API-027 Integration)', () => {
 
   describe('Conflict & self-removal guards', () => {
     it('returns 409 ALREADY_TERMINATED on double terminate', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const staff = await seedStaff();
       const groupId = await seedGroup({
         teacherId: staff.teacher.userId,
-        assistantId: staff.assistant.userId,
         createdBy: admin.userId,
       });
       const student = await registerAndLogin(UserRole.Student);
@@ -478,11 +472,11 @@ describe('DELETE /memberships/:id (F-MEM-03 / API-027 Integration)', () => {
       expect(res.body.error).toBe('ALREADY_TERMINATED');
     });
 
-    it('returns 403 CANNOT_REMOVE_SELF when the Admin terminates their own membership', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+    it('returns 403 CANNOT_REMOVE_SELF when the Supervisor terminates their own membership', async () => {
+      const admin = await registerAndLogin(UserRole.Supervisor);
 
       // Defensive: retire any pre-existing Active membership owned by the
-      // shared Admin row so DB-UQ-02 does not reject our seed below.
+      // shared Supervisor row so DB-UQ-02 does not reject our seed below.
       await dataSource.query(
         `UPDATE memberships
          SET state = 'Terminated', ended_at = GREATEST(started_at, CURRENT_DATE)
@@ -493,7 +487,6 @@ describe('DELETE /memberships/:id (F-MEM-03 / API-027 Integration)', () => {
       const staff = await seedStaff();
       const groupId = await seedGroup({
         teacherId: staff.teacher.userId,
-        assistantId: staff.assistant.userId,
         createdBy: admin.userId,
       });
       const membershipId = await seedMembership({
@@ -523,14 +516,12 @@ describe('DELETE /memberships/:id (F-MEM-03 / API-027 Integration)', () => {
     ['Student', UserRole.Student],
     ['User', UserRole.User],
     ['Teacher', UserRole.Teacher],
-    ['Assistant', UserRole.Assistant],
   ])('%s role rejection (RolesGuard)', (roleName, role) => {
     it(`rejects role ${roleName} with 403 SCOPE_DENIED`, async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const staff = await seedStaff();
       const groupId = await seedGroup({
         teacherId: staff.teacher.userId,
-        assistantId: staff.assistant.userId,
         createdBy: admin.userId,
       });
       const student = await registerAndLogin(UserRole.Student);
@@ -555,7 +546,7 @@ describe('DELETE /memberships/:id (F-MEM-03 / API-027 Integration)', () => {
 
   describe('Not-found semantics (API-027 / uniform 404)', () => {
     it('returns 404 NOT_FOUND for a well-formed but nonexistent membership UUID', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
 
       const res = await request(app.getHttpServer())
         .delete(`/api/v1/memberships/${uuidv7()}`)
@@ -567,7 +558,7 @@ describe('DELETE /memberships/:id (F-MEM-03 / API-027 Integration)', () => {
     });
 
     it('returns 404 NOT_FOUND (not 422) for a malformed id, per APIS.md doc-exact behavior', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
 
       const res = await request(app.getHttpServer())
         .delete('/api/v1/memberships/not-a-uuid')

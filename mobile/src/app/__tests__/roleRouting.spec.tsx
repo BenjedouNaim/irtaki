@@ -5,7 +5,6 @@ import { useAuthStore } from '@/shared/auth';
 import AuthLayout from '../(auth)/_layout';
 import LoginPage from '../(auth)/login';
 import AdminRoute from '../(app)/admin';
-import AssistantRoute from '../(app)/assistant';
 import StudentRoute from '../(app)/student';
 import TeacherRoute from '../(app)/teacher';
 import UserRoute from '../(app)/user';
@@ -63,9 +62,6 @@ jest.mock('@/features/onboarding/screens/OnboardingGate', () => ({
 jest.mock('@/navigation/stacks/StudentTabs', () => ({
   StudentTabs: mockStub('student-tabs'),
 }));
-jest.mock('@/navigation/stacks/AssistantTabs', () => ({
-  AssistantTabs: mockStub('assistant-tabs'),
-}));
 jest.mock('@/navigation/stacks/TeacherStack', () => ({
   TeacherStack: mockStub('teacher-stack'),
 }));
@@ -111,13 +107,6 @@ const ROLE_ROUTING: Array<{
     RouteComponent: StudentRoute,
   },
   {
-    role: 'Assistant',
-    screen: 'SCR-17',
-    route: '/(app)/assistant',
-    homeTestId: 'assistant-tabs',
-    RouteComponent: AssistantRoute,
-  },
-  {
     role: 'Teacher',
     screen: 'SCR-22',
     route: '/(app)/teacher',
@@ -125,7 +114,7 @@ const ROLE_ROUTING: Array<{
     RouteComponent: TeacherRoute,
   },
   {
-    role: 'Admin',
+    role: 'Supervisor',
     screen: 'SCR-26',
     route: '/(app)/admin',
     homeTestId: 'admin-stack',

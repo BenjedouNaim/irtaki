@@ -1,13 +1,4 @@
-export const PUSH_EVENTS = [
-  'N-01',
-  'N-02',
-  'N-03',
-  'N-04',
-  'N-05',
-  'N-06',
-  'N-07',
-  'N-08',
-] as const;
+export const PUSH_EVENTS = ['N-08'] as const;
 export type PushEvent = (typeof PUSH_EVENTS)[number];
 export interface PushPayload {
   eventType: PushEvent;

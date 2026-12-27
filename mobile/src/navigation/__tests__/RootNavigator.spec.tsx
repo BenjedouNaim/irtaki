@@ -21,9 +21,8 @@ jest.mock('expo-router', () => {
 const ROLE_HOMES: Array<{ role: Role; screen: string; route: string }> = [
   { role: 'User', screen: 'SCR-05', route: '/(app)/user' },
   { role: 'Student', screen: 'SCR-08', route: '/(app)/student' },
-  { role: 'Assistant', screen: 'SCR-17', route: '/(app)/assistant' },
   { role: 'Teacher', screen: 'SCR-22', route: '/(app)/teacher' },
-  { role: 'Admin', screen: 'SCR-26', route: '/(app)/admin' },
+  { role: 'Supervisor', screen: 'SCR-26', route: '/(app)/admin' },
 ];
 
 describe('RootNavigator (F-DASH-02)', () => {
@@ -66,9 +65,8 @@ describe('roleHome (F-DASH-02 — the single role → route map)', () => {
     const routes = Object.values(ROLE_HOME_ROUTES);
 
     expect(Object.keys(ROLE_HOME_ROUTES).sort()).toEqual([
-      'Admin',
-      'Assistant',
       'Student',
+      'Supervisor',
       'Teacher',
       'User',
     ]);

@@ -18,37 +18,7 @@ export interface CoverageRecord {
   /** Ascending by startOrdinal; disjoint and non-adjacent (VO-07). */
   intervals: CoverageIntervalRecord[];
 }
-
-export interface ApplyCoverageMergeParams {
-  /**
-   * The interval produced by DS-05 for this write. Every prior interval it
-   * absorbed lies within it, so the persistence step is: delete the rows
-   * inside `merged`, insert `merged` (uses DB-IDX-07).
-   */
-  merged: CoverageIntervalRecord;
-  ahzabCompleted: number;
-  lastMemorizedOrdinal: number;
-  expectedUpdatedAt: Date;
-}
-
-/**
- * One live membership as ADR-029's nightly reconciliation needs it: the
- * materialised coverage row with its intervals, plus every memorisation
- * range its live `daily_reports` carry, ordered oldest-first so the newest
- * one is DEC-D02's `last_memorized_ordinal`.
- */
-export interface CoverageReconciliationRecord extends CoverageRecord {
-  submittedRanges: CoverageIntervalRecord[];
-}
-
 export interface ICoverageRepository {
-  /** DS-01 one-time seed at membership acceptance (F-ENR-05). */
-  seedFromHizbSelection(
-    membershipId: string,
-    hizbNumbers: number[],
-    manager: EntityManager,
-  ): Promise<void>;
-
   /**
    * The live (non-soft-deleted) coverage of a membership. Pass the caller's
    * `EntityManager` to read inside a use-case-owned transaction (ADR-028).
@@ -68,31 +38,4 @@ export interface ICoverageRepository {
    * coverage is not live.
    */
   findActiveByUserId(userId: string): Promise<CoverageRecord | null>;
-
-  /**
-   * ADR-029: every live `memorization_coverage` row with its intervals and
-   * with the memorisation ranges of the membership's live `daily_reports`
-   * — the primary record the nightly job recomputes coverage FROM.
-   * Global and unscoped by design: the job is "nightly, global" (SA §19).
-   */
-  findAllLiveForReconciliation(): Promise<CoverageReconciliationRecord[]>;
-
-  /**
-   * ADR-029's count-only correction: BR-51's `ahzab_completed` recomputed
-   * over intervals that are already correct. Guarded by the same optimistic
-   * `updated_at` check `applyMerge` uses (TS §20). No-op when another
-   * writer moved the row first.
-   */
-  correctAhzabCompleted(
-    coverageId: string,
-    ahzabCompleted: number,
-    expectedUpdatedAt: Date,
-  ): Promise<boolean>;
-
-  /** Persists one DS-05 merge result inside the caller's transaction. */
-  applyMerge(
-    coverageId: string,
-    params: ApplyCoverageMergeParams,
-    manager: EntityManager,
-  ): Promise<void>;
 }

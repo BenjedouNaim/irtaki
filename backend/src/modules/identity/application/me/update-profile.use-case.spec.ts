@@ -77,7 +77,7 @@ describe('UpdateProfileUseCase', () => {
       id: '01912345-6789-7000-8000-000000000001',
       email: 'admin@example.com',
       firebaseUid: 'fixture:google-user',
-      role: UserRole.Admin,
+      role: UserRole.Supervisor,
       timezone: 'Africa/Tunis',
     });
     mockUserRepository.findById.mockResolvedValue(user);

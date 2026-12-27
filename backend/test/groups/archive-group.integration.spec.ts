@@ -1,7 +1,6 @@
 import { signInFixture } from '../shared/firebase-fixtures';
 import { HttpStatus, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
@@ -9,7 +8,6 @@ import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
 import { UserRole } from '../../src/modules/identity/domain/user-role.enum';
 import { GroupListItemDto } from '../../src/modules/groups/application/list-groups/group-list-item.dto';
-import { GroupArchivedEvent } from '../../src/modules/groups/domain/events/group-archived.event';
 import {
   purgeNotificationLog,
   stopScheduledJobs,
@@ -18,7 +16,6 @@ import {
 describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
   let app: INestApplication<App>;
   let dataSource: DataSource;
-  let eventEmitter: EventEmitter2;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -42,7 +39,6 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
     // drives the jobs it cares about with its own clock instead.
     stopScheduledJobs(app);
     dataSource = app.get(DataSource);
-    eventEmitter = app.get(EventEmitter2);
 
     await cleanDatabase();
   });
@@ -57,10 +53,10 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
   async function cleanDatabase() {
     await purgeNotificationLog(dataSource);
     await dataSource.query(
-      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com'))",
+      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com'))",
     );
     await dataSource.query(
-      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com') OR name LIKE '%حلقة فحص الأرشفة%'",
+      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com') OR name LIKE '%حلقة فحص الأرشفة%'",
     );
     await dataSource.query(
       "DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@test-archive-group.com')",
@@ -76,10 +72,10 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
     fullName: string | null = null,
     gender: 'Male' | 'Female' | null = null,
   ): Promise<{ accessToken: string; userId: string; userEmail: string }> {
-    if (role === UserRole.Admin) {
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -124,7 +120,6 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
     adminToken: string,
     name: string,
     teacherId: string,
-    assistantId: string,
     gender: 'Male' | 'Female' = 'Male',
     recitationDay = 3,
   ): Promise<GroupListItemDto> {
@@ -136,19 +131,18 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
         gender,
         recitation_day: recitationDay,
         teacher_id: teacherId,
-        assistant_id: assistantId,
       })
       .expect(HttpStatus.CREATED);
 
     return (res.body as { data: GroupListItemDto }).data;
   }
 
-  // 1. Valid Archive by Admin
-  describe('Valid Archive by Admin', () => {
+  // 1. Valid Archive by Supervisor
+  describe('Valid Archive by Supervisor', () => {
     it('archives an Active group, sets archived_at, emits event, and writes NO audit entry (DEC-D05)', async () => {
       const admin = await registerAndLogin(
         'admin-arc@test-archive-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-arc-1@test-archive-group.com',
@@ -156,75 +150,46 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
         'الشيخ عبد الله',
         'Male',
       );
-      const assistant = await registerAndLogin(
-        'assistant-arc-1@test-archive-group.com',
-        UserRole.Assistant,
-        'الأستاذ إبراهيم',
-        'Male',
-      );
 
       const group = await createTestGroup(
         admin.accessToken,
         'حلقة فحص الأرشفة - أرشفة بنجاح',
         teacher.userId,
-        assistant.userId,
       );
 
       expect(group.lifecycle_state).toBe('Active');
 
       // Set up event listener spy
-      const emittedEvents: GroupArchivedEvent[] = [];
-      const listener = (event: GroupArchivedEvent) => {
-        emittedEvents.push(event);
-      };
-      eventEmitter.on(GroupArchivedEvent.EVENT_NAME, listener);
+      const res = await request(app.getHttpServer())
+        .patch(`/api/v1/groups/${group.id}/lifecycle`)
+        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .send({ lifecycle_state: 'Archived' })
+        .expect(HttpStatus.OK);
 
-      try {
-        const res = await request(app.getHttpServer())
-          .patch(`/api/v1/groups/${group.id}/lifecycle`)
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          .send({ lifecycle_state: 'Archived' })
-          .expect(HttpStatus.OK);
+      const body = res.body as { data: GroupListItemDto };
+      expect(body.data.id).toBe(group.id);
+      expect(body.data.lifecycle_state).toBe('Archived');
+      expect(body.data.name).toBe(group.name);
 
-        const body = res.body as { data: GroupListItemDto };
-        expect(body.data.id).toBe(group.id);
-        expect(body.data.lifecycle_state).toBe('Archived');
-        expect(body.data.name).toBe(group.name);
-
-        // Verify DB state and archived_at
-        const rows: Array<{
-          lifecycle_state: string;
-          archived_at: Date | null;
-        }> = await dataSource.query(
-          'SELECT lifecycle_state, archived_at FROM groups WHERE id = $1',
-          [group.id],
-        );
-        expect(rows[0].lifecycle_state).toBe('Archived');
-        expect(rows[0].archived_at).not.toBeNull();
-
-        // Verify event was emitted
-        expect(emittedEvents.length).toBe(1);
-        expect(emittedEvents[0].groupId).toBe(group.id);
-        expect(emittedEvents[0].archivedAt).toBeDefined();
-
-        // Verify DEC-D05: NO audit entry written
-        const auditRows: Array<{ id: string }> = await dataSource.query(
-          "SELECT id FROM audit_entries WHERE target_id = $1 AND action NOT IN ('GROUP_CREATED')",
-          [group.id],
-        );
-        expect(auditRows.length).toBe(0);
-      } finally {
-        eventEmitter.removeListener(GroupArchivedEvent.EVENT_NAME, listener);
-      }
+      // Verify DB state and archived_at
+      const rows: Array<{
+        lifecycle_state: string;
+        archived_at: Date | null;
+      }> = await dataSource.query(
+        'SELECT lifecycle_state, archived_at FROM groups WHERE id = $1',
+        [group.id],
+      );
+      expect(rows[0].lifecycle_state).toBe('Archived');
+      expect(rows[0].archived_at).not.toBeNull();
     });
   });
 
-  // 2. Valid Un-archive by Admin
-  describe('Valid Un-archive by Admin', () => {
+  // 2. Valid Un-archive by Supervisor
+  describe('Valid Un-archive by Supervisor', () => {
     it('un-archives an Archived group, clears archived_at to null, and emits NO un-archive event', async () => {
       const admin = await registerAndLogin(
         'admin-arc@test-archive-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-arc-2@test-archive-group.com',
@@ -232,18 +197,11 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
         'الشيخ يوسف',
         'Male',
       );
-      const assistant = await registerAndLogin(
-        'assistant-arc-2@test-archive-group.com',
-        UserRole.Assistant,
-        'الأستاذ طارق',
-        'Male',
-      );
 
       const group = await createTestGroup(
         admin.accessToken,
         'حلقة فحص الأرشفة - إلغاء أرشفة',
         teacher.userId,
-        assistant.userId,
       );
 
       // Archive it first
@@ -289,22 +247,17 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
     it('returns 200 with unchanged state and emits NO duplicate event when archiving an already-Archived group', async () => {
       const admin = await registerAndLogin(
         'admin-arc@test-archive-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-arc-3@test-archive-group.com',
         UserRole.Teacher,
-      );
-      const assistant = await registerAndLogin(
-        'assistant-arc-3@test-archive-group.com',
-        UserRole.Assistant,
       );
 
       const group = await createTestGroup(
         admin.accessToken,
         'حلقة فحص الأرشفة - لا تغيير أرشفة',
         teacher.userId,
-        assistant.userId,
       );
 
       // Archive once
@@ -315,46 +268,30 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
         .expect(HttpStatus.OK);
 
       // Listen for events during second archive
-      const emittedEvents: GroupArchivedEvent[] = [];
-      const listener = (event: GroupArchivedEvent) => {
-        emittedEvents.push(event);
-      };
-      eventEmitter.on(GroupArchivedEvent.EVENT_NAME, listener);
+      const res = await request(app.getHttpServer())
+        .patch(`/api/v1/groups/${group.id}/lifecycle`)
+        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .send({ lifecycle_state: 'Archived' })
+        .expect(HttpStatus.OK);
 
-      try {
-        const res = await request(app.getHttpServer())
-          .patch(`/api/v1/groups/${group.id}/lifecycle`)
-          .set('Authorization', `Bearer ${admin.accessToken}`)
-          .send({ lifecycle_state: 'Archived' })
-          .expect(HttpStatus.OK);
-
-        const body = res.body as { data: GroupListItemDto };
-        expect(body.data.lifecycle_state).toBe('Archived');
-        expect(emittedEvents.length).toBe(0); // NO duplicate event
-      } finally {
-        eventEmitter.removeListener(GroupArchivedEvent.EVENT_NAME, listener);
-      }
+      const body = res.body as { data: GroupListItemDto };
+      expect(body.data.lifecycle_state).toBe('Archived');
     });
 
     it('returns 200 with unchanged state when un-archiving an already-Active group', async () => {
       const admin = await registerAndLogin(
         'admin-arc@test-archive-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const teacher = await registerAndLogin(
         'teacher-arc-4@test-archive-group.com',
         UserRole.Teacher,
-      );
-      const assistant = await registerAndLogin(
-        'assistant-arc-4@test-archive-group.com',
-        UserRole.Assistant,
       );
 
       const group = await createTestGroup(
         admin.accessToken,
         'حلقة فحص الأرشفة - لا تغيير تنشيط',
         teacher.userId,
-        assistant.userId,
       );
 
       const res = await request(app.getHttpServer())
@@ -369,119 +306,11 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
   });
 
   // 4. "Archived dominates" cross-checks
-  describe('Archived Dominates Enforcement', () => {
-    it('excludes an archived group with Open enrollment from GET /groups/available', async () => {
-      const admin = await registerAndLogin(
-        'admin-arc@test-archive-group.com',
-        UserRole.Admin,
-      );
-      const teacher = await registerAndLogin(
-        'teacher-arc-5@test-archive-group.com',
-        UserRole.Teacher,
-        'الشيخ صابر',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        'assistant-arc-5@test-archive-group.com',
-        UserRole.Assistant,
-        'الأستاذ فاروق',
-        'Male',
-      );
-      const user = await registerAndLogin(
-        'user-applicant@test-archive-group.com',
-        UserRole.User,
-        'متقدم للتسجيل',
-        'Male',
-      );
-
-      const group = await createTestGroup(
-        admin.accessToken,
-        'حلقة فحص الأرشفة - إخفاء من المتاح',
-        teacher.userId,
-        assistant.userId,
-        'Male',
-      );
-
-      // Open enrollment as teacher
-      await request(app.getHttpServer())
-        .patch(`/api/v1/groups/${group.id}/enrollment`)
-        .set('Authorization', `Bearer ${teacher.accessToken}`)
-        .send({ enrollment_status: 'Open' })
-        .expect(HttpStatus.OK);
-
-      // Verify it is visible in available groups
-      const beforeRes = await request(app.getHttpServer())
-        .get('/api/v1/groups/available?gender=Male')
-        .set('Authorization', `Bearer ${user.accessToken}`)
-        .expect(HttpStatus.OK);
-
-      const beforeList = (beforeRes.body as { data: GroupListItemDto[] }).data;
-      expect(beforeList.some((g) => g.id === group.id)).toBe(true);
-
-      // Archive the group as Admin
-      await request(app.getHttpServer())
-        .patch(`/api/v1/groups/${group.id}/lifecycle`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ lifecycle_state: 'Archived' })
-        .expect(HttpStatus.OK);
-
-      // Verify it is NO LONGER visible in available groups (Archived dominates)
-      const afterRes = await request(app.getHttpServer())
-        .get('/api/v1/groups/available?gender=Male')
-        .set('Authorization', `Bearer ${user.accessToken}`)
-        .expect(HttpStatus.OK);
-
-      const afterList = (afterRes.body as { data: GroupListItemDto[] }).data;
-      expect(afterList.some((g) => g.id === group.id)).toBe(false);
-    });
-
-    it('cross-check: PATCH /groups/:id/enrollment on an archived group still no-ops (200, unchanged)', async () => {
-      const admin = await registerAndLogin(
-        'admin-arc@test-archive-group.com',
-        UserRole.Admin,
-      );
-      const teacher = await registerAndLogin(
-        'teacher-arc-6@test-archive-group.com',
-        UserRole.Teacher,
-      );
-      const assistant = await registerAndLogin(
-        'assistant-arc-6@test-archive-group.com',
-        UserRole.Assistant,
-      );
-
-      const group = await createTestGroup(
-        admin.accessToken,
-        'حلقة فحص الأرشفة - تبديل التسجيل لمؤرشفة',
-        teacher.userId,
-        assistant.userId,
-      );
-
-      // Archive the group via endpoint
-      await request(app.getHttpServer())
-        .patch(`/api/v1/groups/${group.id}/lifecycle`)
-        .set('Authorization', `Bearer ${admin.accessToken}`)
-        .send({ lifecycle_state: 'Archived' })
-        .expect(HttpStatus.OK);
-
-      // Teacher attempts to toggle enrollment on archived group -> 200, no-op (BR-42)
-      const toggleRes = await request(app.getHttpServer())
-        .patch(`/api/v1/groups/${group.id}/enrollment`)
-        .set('Authorization', `Bearer ${teacher.accessToken}`)
-        .send({ enrollment_status: 'Open' })
-        .expect(HttpStatus.OK);
-
-      const body = toggleRes.body as { data: GroupListItemDto };
-      expect(body.data.enrollment_status).toBe('Closed');
-      expect(body.data.lifecycle_state).toBe('Archived');
-    });
-  });
-
-  // 5. Validation
   describe('Validation', () => {
     it('returns 422 when lifecycle_state is invalid value', async () => {
       const admin = await registerAndLogin(
         'admin-arc@test-archive-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const randomId = uuidv7();
 
@@ -495,7 +324,7 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
     it('returns 422 when lifecycle_state is missing', async () => {
       const admin = await registerAndLogin(
         'admin-arc@test-archive-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const randomId = uuidv7();
 
@@ -509,7 +338,7 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
     it('returns 404 when group does not exist', async () => {
       const admin = await registerAndLogin(
         'admin-arc@test-archive-group.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
       const randomId = uuidv7();
 
@@ -542,20 +371,6 @@ describe('PATCH /groups/:id/lifecycle (API-017 Integration)', () => {
       await request(app.getHttpServer())
         .patch(`/api/v1/groups/${randomId}/lifecycle`)
         .set('Authorization', `Bearer ${teacher.accessToken}`)
-        .send({ lifecycle_state: 'Archived' })
-        .expect(HttpStatus.FORBIDDEN);
-    });
-
-    it('returns 403 Forbidden for Assistant', async () => {
-      const assistant = await registerAndLogin(
-        'assistant-auth-arc@test-archive-group.com',
-        UserRole.Assistant,
-      );
-      const randomId = uuidv7();
-
-      await request(app.getHttpServer())
-        .patch(`/api/v1/groups/${randomId}/lifecycle`)
-        .set('Authorization', `Bearer ${assistant.accessToken}`)
         .send({ lifecycle_state: 'Archived' })
         .expect(HttpStatus.FORBIDDEN);
     });

@@ -14,15 +14,11 @@ describe('GroupLifecyclePanel (Figma SCR-29 Lifecycle card + Archive confirm)', 
     name: 'حلقة قالون',
     gender: 'Male',
     recitation_day: 5,
-    enrollment_status: 'Open',
+
     lifecycle_state: 'Active',
     teacher: {
       id: 'teacher-1',
       full_name: 'الشيخ محمد',
-    },
-    assistant: {
-      id: 'assistant-1',
-      full_name: 'الأستاذ أحمد',
     },
   };
 
@@ -43,9 +39,7 @@ describe('GroupLifecyclePanel (Figma SCR-29 Lifecycle card + Archive confirm)', 
     expect(screen.getByText('دورة الحياة')).toBeTruthy();
     expect(screen.getByText('أرشفة المجموعة')).toBeTruthy();
     expect(
-      screen.getByText(
-        'ترفض الطلبات المعلّقة، توقف التقارير والدفع. قابلة للعكس.',
-      ),
+      screen.getByText('تتوقف أنشطة الحلقة حتى إلغاء الأرشفة.'),
     ).toBeTruthy();
     expect(screen.getByText('أرشفة')).toBeTruthy();
   });
@@ -90,9 +84,7 @@ describe('GroupLifecyclePanel (Figma SCR-29 Lifecycle card + Archive confirm)', 
     expect(screen.getByTestId('lifecycle-confirm-dialog')).toBeTruthy();
     expect(screen.getByText('أرشفة حلقة قالون؟')).toBeTruthy();
     expect(
-      screen.getByText(
-        'تُرفض الطلبات المعلّقة تلقائيًا، وتتوقف التقارير والدفع. يمكن إلغاء الأرشفة لاحقًا، لكن الطلبات المرفوضة لا تعود.',
-      ),
+      screen.getByText('لن يتمكن الطلاب من تسجيل أنشطتهم حتى إلغاء الأرشفة.'),
     ).toBeTruthy();
 
     await act(async () => {

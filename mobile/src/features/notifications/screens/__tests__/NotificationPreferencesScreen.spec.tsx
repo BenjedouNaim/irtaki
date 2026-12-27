@@ -68,7 +68,7 @@ function renderScreen() {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Infinity },
-      mutations: { retry: false },
+      mutations: { retry: false, gcTime: Infinity },
     },
   });
   const utils = render(
@@ -122,8 +122,6 @@ describe('NotificationPreferencesScreen (SCR-35, Figma 43:126)', () => {
     expect(getByText('تفضيلات الإشعارات')).toBeTruthy();
     expect(getByText('قابلة للكتم')).toBeTruthy();
     expect(getByText('حساسة للحساب — لا تُكتم')).toBeTruthy();
-    expect(getByText('تذكير التقرير اليومي')).toBeTruthy();
-    expect(getByText('إشعار مسائي إن لم تُرسل تقرير اليوم')).toBeTruthy();
     expect(getByText('الإزالة من المجموعة')).toBeTruthy();
     queryClient.clear();
   });

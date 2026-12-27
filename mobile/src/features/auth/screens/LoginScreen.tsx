@@ -32,7 +32,14 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       const token = await signInWithGoogle();
       if (!token) return; // The account picker was cancelled.
       const me = await authenticateWithGoogle(token);
-      useAuthStore.getState().setSession(token, me.role, me.id);
+      useAuthStore
+        .getState()
+        .setSession(
+          token,
+          me.role,
+          me.id,
+          ...(me.supervisor_scope ? [me.supervisor_scope] : []),
+        );
       onLoginSuccess?.(me.role);
     } catch (error) {
       await signOutFirebase().catch(() => {});

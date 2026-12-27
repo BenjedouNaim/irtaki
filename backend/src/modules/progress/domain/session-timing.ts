@@ -1,4 +1,4 @@
-import { localDateInTimezone } from '../../reports/domain/local-date';
+import { localDateInTimezone } from '../../../shared/calendar/local-date';
 
 export const REQUIRED_REPETITIONS = 50;
 

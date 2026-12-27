@@ -75,7 +75,7 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
       `DELETE FROM groups
        WHERE name LIKE $1
           OR teacher_id IN (SELECT id FROM users WHERE email LIKE $2)
-          OR assistant_id IN (SELECT id FROM users WHERE email LIKE $2)
+
           OR created_by IN (SELECT id FROM users WHERE email LIKE $2)`,
       [`${testGroupPrefix}%`, `%${testEmailDomain}`],
     );
@@ -94,11 +94,11 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
   ): Promise<TestActor> {
     const email = `${role.toLowerCase()}-${uuidv7()}${testEmailDomain}`;
 
-    // Reuse a single Admin row via the password-reset trick (house pattern)
-    if (role === UserRole.Admin) {
+    // Reuse a single Supervisor row via the password-reset trick (house pattern)
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -137,30 +137,26 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
 
   async function seedStaff(): Promise<{
     teacher: TestActor;
-    assistant: TestActor;
   }> {
     const teacher = await registerAndLogin(UserRole.Teacher);
-    const assistant = await registerAndLogin(UserRole.Assistant);
-    return { teacher, assistant };
+    return { teacher };
   }
 
   async function seedGroup(params: {
     teacherId: string;
-    assistantId: string;
     createdBy: string;
   }): Promise<string> {
     const groupId = uuidv7();
     await dataSource.query(
       `INSERT INTO groups (
          id, name, gender, recitation_day, enrollment_status,
-         lifecycle_state, teacher_id, assistant_id, created_by,
+         lifecycle_state, teacher_id,  created_by,
          created_at, updated_at
-       ) VALUES ($1, $2, 'Male', 4, 'Closed', 'Active', $3, $4, $5, now(), now())`,
+       ) VALUES ($1, $2, 'Male', 4, 'Closed', 'Active', $3, $4, now(), now())`,
       [
         groupId,
         `${testGroupPrefix} ${uuidv7()}`,
         params.teacherId,
-        params.assistantId,
         params.createdBy,
       ],
     );
@@ -192,13 +188,12 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
     return membershipId;
   }
 
-  describe('Admin scope', () => {
+  describe('Supervisor scope', () => {
     it('returns the current roster with the exact API-026 envelope; terminated member absent without ?as_of', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const staff = await seedStaff();
       const groupId = await seedGroup({
         teacherId: staff.teacher.userId,
-        assistantId: staff.assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -241,11 +236,10 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
     });
 
     it('with ?as_of includes memberships whose window covers as_of on a closed interval', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const staff = await seedStaff();
       const groupId = await seedGroup({
         teacherId: staff.teacher.userId,
-        assistantId: staff.assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -307,11 +301,10 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
     });
 
     it('orders entries by full_name ASC', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const staff = await seedStaff();
       const groupId = await seedGroup({
         teacherId: staff.teacher.userId,
-        assistantId: staff.assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -356,7 +349,7 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
     });
 
     it('returns 403 SCOPE_DENIED for a nonexistent group id (uniform-403 precedent)', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const nonexistentId = uuidv7();
 
       const res = await request(app.getHttpServer())
@@ -369,11 +362,10 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
     });
 
     it('returns 422 VALIDATION_ERROR when as_of is not a YYYY-MM-DD date', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const staff = await seedStaff();
       const groupId = await seedGroup({
         teacherId: staff.teacher.userId,
-        assistantId: staff.assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -389,11 +381,10 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
 
   describe('Teacher scope', () => {
     it('returns 200 with the current roster for the assigned Teacher', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const staff = await seedStaff();
       const groupId = await seedGroup({
         teacherId: staff.teacher.userId,
-        assistantId: staff.assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -415,11 +406,10 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
     });
 
     it('returns historical terminated rows for the assigned Teacher when ?as_of is supplied', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const staff = await seedStaff();
       const groupId = await seedGroup({
         teacherId: staff.teacher.userId,
-        assistantId: staff.assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -449,12 +439,11 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
     });
 
     it('returns 403 SCOPE_DENIED for a group the Teacher is not assigned to', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
       const otherStaff = await seedStaff();
       const outsiderTeacher = await registerAndLogin(UserRole.Teacher);
       const otherGroupId = await seedGroup({
         teacherId: otherStaff.teacher.userId,
-        assistantId: otherStaff.assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -468,63 +457,14 @@ describe('GET /groups/:id/memberships (F-MEM-02 / API-026 Integration)', () => {
     });
   });
 
-  describe('Assistant scope', () => {
-    it('returns 200 with the current roster for the assigned Assistant', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
-      const assignedAssistant = await registerAndLogin(UserRole.Assistant);
-      const otherStaff = await seedStaff();
-      const groupId = await seedGroup({
-        teacherId: otherStaff.teacher.userId,
-        assistantId: assignedAssistant.userId,
-        createdBy: admin.userId,
-      });
-
-      const student = await registerAndLogin(UserRole.Student);
-      const membershipId = await seedMembership({
-        userId: student.userId,
-        groupId,
-        state: 'Active',
-        startedAt: STARTED,
-      });
-
-      const res = await request(app.getHttpServer())
-        .get(`/api/v1/groups/${groupId}/memberships`)
-        .set('Authorization', `Bearer ${assignedAssistant.accessToken}`)
-        .expect(HttpStatus.OK);
-
-      const ids = (res.body.data as Array<{ id: string }>).map((e) => e.id);
-      expect(ids).toContain(membershipId);
-    });
-
-    it('returns 403 SCOPE_DENIED for a group the Assistant is not assigned to', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
-      const otherStaff = await seedStaff();
-      const outsiderAssistant = await registerAndLogin(UserRole.Assistant);
-      const otherGroupId = await seedGroup({
-        teacherId: otherStaff.teacher.userId,
-        assistantId: otherStaff.assistant.userId,
-        createdBy: admin.userId,
-      });
-
-      const res = await request(app.getHttpServer())
-        .get(`/api/v1/groups/${otherGroupId}/memberships`)
-        .set('Authorization', `Bearer ${outsiderAssistant.accessToken}`)
-        .expect(HttpStatus.FORBIDDEN);
-
-      expect(res.body.statusCode).toBe(HttpStatus.FORBIDDEN);
-      expect(res.body.error).toBe('SCOPE_DENIED');
-    });
-  });
-
   describe.each([UserRole.Student, UserRole.User])(
     '%s role rejection',
     (role) => {
       it('returns 403 SCOPE_DENIED (RolesGuard)', async () => {
-        const admin = await registerAndLogin(UserRole.Admin);
+        const admin = await registerAndLogin(UserRole.Supervisor);
         const staff = await seedStaff();
         const groupId = await seedGroup({
           teacherId: staff.teacher.userId,
-          assistantId: staff.assistant.userId,
           createdBy: admin.userId,
         });
 

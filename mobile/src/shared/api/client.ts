@@ -65,6 +65,8 @@ export async function request<T>(
 
   const callerId = useAuthStore.getState().userId;
   if (!skipAuth) {
+    if (useAuthStore.getState().role === 'Supervisor')
+      headers['X-Active-Role'] = 'Supervisor';
     let accessToken: string | null;
     try {
       accessToken = await currentToken();

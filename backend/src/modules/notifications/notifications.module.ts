@@ -20,37 +20,7 @@ import { NotificationLogRepository } from './infrastructure/notification-log.rep
 import { NotificationDispatchContextRepository } from './infrastructure/notification-dispatch-context.repository';
 import { FcmPushSender } from './infrastructure/fcm-push.sender';
 import { NotificationService } from './application/dispatch/notification.service';
-import { NOTIFICATION_EVALUATION_REPOSITORY } from './domain/notification-evaluation.repository.interface';
-import { NotificationEvaluationRepository } from './infrastructure/notification-evaluation.repository';
-import { EnrollmentNotificationListener } from './application/listeners/enrollment-notification.listener';
-import { GroupNotificationListener } from './application/listeners/group-notification.listener';
 import { MembershipNotificationListener } from './application/listeners/membership-notification.listener';
-import { DailyReminderEvaluator } from './application/evaluators/daily-reminder.evaluator';
-import { WeeklyReportAvailableEvaluator } from './application/evaluators/weekly-report-available.evaluator';
-import { AtRiskEvaluator } from './application/evaluators/at-risk.evaluator';
-import { PaymentDueSoonEvaluator } from './application/evaluators/payment-due-soon.evaluator';
-import { DailyReminderEvaluationJob } from './infrastructure/jobs/daily-reminder-evaluation.job';
-import { AtRiskEvaluationJob } from './infrastructure/jobs/at-risk-evaluation.job';
-import { PaymentDueSoonEvaluationJob } from './infrastructure/jobs/payment-due-soon-evaluation.job';
-
-/**
- * Notifications module (SA §11): owns `device_tokens`,
- * `notification_preferences` and `notification_log`. It is a leaf on the
- * dependency graph — it subscribes to other modules' domain events and is
- * never called into directly (AGENTS §7), so it imports no other module.
- *
- * F-NOT-01/F-NOT-02 wire the `device_tokens` half: the E-09 repository, the
- * module's own own-scope resolver behind `OwnDeviceScopeGuard` (SA §14), and
- * the two use cases TS §13 names. F-NOT-03/F-NOT-04 add the E-10
- * `notification_preferences` half (API-050/051), which needs no ScopeGuard —
- * both routes address the caller's own collection with no path id.
- *
- * F-NOT-05 adds the dispatch half: `NotificationService`, the single path
- * every one of SAS §22.2's eight events takes (ADR-009, SA §21), the E-11
- * `notification_log` writer behind it and the EXT-03 push adapter
- * (ADR-020). None of it is exported — SA §11 keeps this module a
- * subscriber, so the only way in is an event or a tick of its own.
- */
 @Module({
   imports: [TypeOrmModule.forFeature([DeviceTokenTypeOrmEntity])],
   controllers: [NotificationsController],
@@ -91,35 +61,8 @@ import { PaymentDueSoonEvaluationJob } from './infrastructure/jobs/payment-due-s
       useClass: FcmPushSender,
     },
     NotificationService,
-    // F-NOT-05: the four event listeners (N-03/N-04/N-05/N-08) and the four
-    // scheduler-evaluated events (N-01/N-02/N-06/N-07). Every one of the
-    // eight goes through NotificationService and nothing else.
-    EnrollmentNotificationListener,
     MembershipNotificationListener,
-    // Issue #133: DE-04's second producer — DS-07's auto-rejection on
-    // archival — reaching N-04 over DE-10, the `Groups -.DE-10.->
-    // Notifications` edge SA §11 draws and nothing subscribed to.
-    GroupNotificationListener,
-    {
-      provide: NOTIFICATION_EVALUATION_REPOSITORY,
-      useClass: NotificationEvaluationRepository,
-    },
-    DailyReminderEvaluator,
-    WeeklyReportAvailableEvaluator,
-    AtRiskEvaluator,
-    PaymentDueSoonEvaluator,
-    // F-NOT-05: three of SA §23's five Required jobs, on ADR-024's
-    // in-process scheduler — the same @nestjs/schedule + correlationId +
-    // Healthchecks.io mechanism WeeklyReportFinalizationJob has used since
-    // F-WR-02, now shared as `runScheduledJob` rather than re-implemented.
-    DailyReminderEvaluationJob,
-    AtRiskEvaluationJob,
-    PaymentDueSoonEvaluationJob,
   ],
-  // SA §11: Notifications is a module other modules never call into directly —
-  // they emit events and it listens. Only the device-token pair predating
-  // F-NOT-03 is exported; the E-10 preference repository is deliberately NOT,
-  // so no module can acquire an injection point into this one.
   exports: [DEVICE_TOKEN_REPOSITORY, DeviceTokenRepository],
 })
 export class NotificationsModule {}

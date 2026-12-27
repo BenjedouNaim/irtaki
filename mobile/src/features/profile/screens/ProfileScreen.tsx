@@ -13,7 +13,9 @@ import { ListRow } from '@/shared/components/ListRow';
 import { SkeletonLoader } from '@/shared/components/SkeletonLoader';
 import { typography } from '@/shared/theme/typography';
 import { rowStart, itemsStart } from '@/shared/theme/rtl';
-import { AccountPrivacyLinks } from '@/shared/components/AccountPrivacyLinks';
+import { useAuthStore } from '@/shared/auth/authStore';
+import { SCOPE_LABELS } from '@/shared/auth/types';
+import { homeRouteForRole } from '@/navigation/roleHome';
 import { TextInputField } from '@/features/auth/components/TextInputField';
 import { getMe, updateProfile, MeResponse } from '@/shared/api/me.client';
 import { logoutUser } from '@/shared/api/auth.client';
@@ -26,9 +28,8 @@ export const updateProfileSchema = z.object({
 export type UpdateProfileFormData = z.infer<typeof updateProfileSchema>;
 
 const ROLE_LABELS: Record<string, string> = {
-  Admin: 'مدير النظام',
+  Supervisor: 'مشرف',
   Teacher: 'معلم',
-  Assistant: 'مساعد',
   Student: 'طالب',
   User: 'مستخدم جديد',
 };
@@ -74,6 +75,7 @@ function InfoRow({ label, value, ltr = false, testID }: InfoRowProps) {
 /** SCR-34 Profile / Account — Figma 43:42. */
 export function ProfileScreen() {
   const router = useRouter();
+  const activeRole = useAuthStore((s) => s.role);
   const [profile, setProfile] = useState<MeResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -206,7 +208,35 @@ export function ProfileScreen() {
     );
   }
 
-  const roleLabel = profile ? ROLE_LABELS[profile.role] || profile.role : '';
+  const dual =
+    profile?.supervisor_scope &&
+    (profile.role === 'Student' || profile.role === 'Teacher');
+  const current =
+    dual && activeRole === 'Supervisor' ? 'Supervisor' : profile?.role;
+  const alternate = dual
+    ? current === 'Supervisor'
+      ? profile.role
+      : 'Supervisor'
+    : null;
+  const roleLabel =
+    current === 'Supervisor' && profile?.supervisor_scope
+      ? 'مشرف · ' + SCOPE_LABELS[profile.supervisor_scope]
+      : current
+        ? ROLE_LABELS[current]
+        : '';
+  const switchRole = () => {
+    const session = useAuthStore.getState();
+    if (!alternate || !session.accessToken || session.userId !== profile?.id)
+      return;
+    session.setSession(
+      session.accessToken,
+      alternate,
+      profile.id,
+      profile.supervisor_scope,
+    );
+    if (router.canDismiss()) router.dismissAll();
+    router.replace(homeRouteForRole(alternate));
+  };
   const fullNameDisplay = profile?.full_name?.trim() || NOT_SET_YET;
   const initial = profile?.full_name?.trim().charAt(0) ?? '';
   const genderDisplay =
@@ -270,6 +300,15 @@ export function ProfileScreen() {
           />
         </View>
 
+        {alternate && (
+          <Button
+            label={`التبديل إلى دور ${ROLE_LABELS[alternate]}`}
+            onPress={switchRole}
+            variant="outline"
+            testID="profile-switch-role"
+            disabled={isLoggingOut || isSubmitting}
+          />
+        )}
         {generalError ? (
           <Banner
             message={generalError}
@@ -308,8 +347,7 @@ export function ProfileScreen() {
         <Text
           className={`w-full ${typography.caption} text-right text-fg-tertiary dark:text-fg-tertiary-dark`}
         >
-          الاسم والجنس والدور تُحدَّد عبر الانضمام والإدارة فقط — لا تُعدَّل
-          هنا.
+          يمكنك تعديل المنطقة الزمنية فقط.
         </Text>
 
         {/* Menu — Figma 43:91. SCR-35 is the shared destination every role
@@ -365,7 +403,6 @@ export function ProfileScreen() {
           />
         </View>
 
-        <AccountPrivacyLinks />
         <View className="flex-1" />
 
         <Button

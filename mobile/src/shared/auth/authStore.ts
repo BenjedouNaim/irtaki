@@ -1,13 +1,19 @@
 import { create } from 'zustand';
-import { Role } from './types';
+import { Role, SupervisorScope } from './types';
 
 export interface AuthState {
   accessToken: string | null;
   role: Role | null;
+  supervisorScope: SupervisorScope | null;
   userId: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  setSession: (accessToken: string, role: Role, userId: string) => void;
+  setSession: (
+    accessToken: string,
+    role: Role,
+    userId: string,
+    scope?: SupervisorScope,
+  ) => void;
   clearSession: () => void;
   setLoading: (isLoading: boolean) => void;
 }
@@ -15,15 +21,24 @@ export interface AuthState {
 export const useAuthStore = create<AuthState>((set) => ({
   accessToken: null,
   role: null,
+  supervisorScope: null,
   userId: null,
   isAuthenticated: false,
   isLoading: true,
-  setSession: (accessToken, role, userId) =>
-    set({ accessToken, role, userId, isAuthenticated: true, isLoading: false }),
+  setSession: (accessToken, role, userId, scope) =>
+    set({
+      accessToken,
+      role,
+      userId,
+      supervisorScope: role === 'Supervisor' ? (scope ?? null) : null,
+      isAuthenticated: true,
+      isLoading: false,
+    }),
   clearSession: () =>
     set({
       accessToken: null,
       role: null,
+      supervisorScope: null,
       userId: null,
       isAuthenticated: false,
       isLoading: false,

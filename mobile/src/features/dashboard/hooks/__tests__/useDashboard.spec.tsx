@@ -15,7 +15,6 @@ const adminPayload: dashboardApi.AdminDashboardDto = {
   group_count: 4,
   staff_count: 5,
   student_count: 32,
-  pending_recovery_count: 6,
 };
 
 let queryClient: QueryClient;

@@ -21,7 +21,7 @@ const FUTURE_CYCLE_MESSAGE = 'لم تبدأ هذه الدورة بعد؛ لا ي
 
 export interface RecordPaymentCycleCommand {
   membershipId: string;
-  /** The Assistant recording it — `payment_records.recorded_by` (BR-34). */
+  /** The recorder recording it — `payment_records.recorded_by` (BR-34). */
   recordedBy: string;
   /** 0-based (DB-CHK-18), transport-validated as a non-negative integer. */
   cycleIndex: number;
@@ -29,7 +29,7 @@ export interface RecordPaymentCycleCommand {
 
 /**
  * UC-09 step 6–7 / F-PAY-03 / API-047 `POST /memberships/{id}/payments` —
- * the Assistant asserts that one cycle's fee was collected offline
+ * the recorder asserts that one cycle's fee was collected offline
  * (BR-35: tracked, never processed).
  *
  * Order of checks (TS §21's four layers, application row):
@@ -43,7 +43,7 @@ export interface RecordPaymentCycleCommand {
  *     FR-PAY-12 bound (termination or group archival), so a cycle beyond
  *     that bound is a future cycle too → `422 FUTURE_CYCLE`.
  *  3. A single auto-committed INSERT (TS §19). VR-26 is **not** pre-checked
- *     with a SELECT: DB-UQ-06 is the guarantee that survives two Assistants
+ *     with a SELECT: DB-UQ-06 is the guarantee that survives two recorders
  *     recording concurrently (TS §20, APIS §9.7), and its violation is
  *     translated here into `409 CYCLE_ALREADY_PAID`.
  *

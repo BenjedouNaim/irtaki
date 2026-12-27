@@ -21,12 +21,10 @@ export const ROLE_HOME_ROUTES: Record<Role, Href> = {
   User: '/(app)/user',
   /** SCR-08 Student Home — the daily hub. */
   Student: '/(app)/student',
-  /** SCR-17 Assistant Home — the entry hub. */
-  Assistant: '/(app)/assistant',
   /** SCR-22 Teacher Home — the groups list itself (UF §10). */
   Teacher: '/(app)/teacher',
   /** SCR-26 Admin Home — the menu hub. */
-  Admin: '/(app)/admin',
+  Supervisor: '/(app)/admin',
 };
 
 /** Where an unauthenticated caller belongs (SCR-01). */

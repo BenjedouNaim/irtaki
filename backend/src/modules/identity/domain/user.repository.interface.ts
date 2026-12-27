@@ -1,6 +1,10 @@
 import { EntityManager } from 'typeorm';
 import { User } from './user.entity';
-import { PromotionTargetRole, UserRole } from './user-role.enum';
+import {
+  PromotionTargetRole,
+  SupervisorScope,
+  UserRole,
+} from './user-role.enum';
 
 export const USER_REPOSITORY = Symbol('USER_REPOSITORY');
 
@@ -16,6 +20,10 @@ export interface UserDirectoryRecord {
   email: string;
   fullName: string | null;
   role: UserRole;
+  supervisorScope?: SupervisorScope | null;
+  group?: { id: string; name: string; membership_id: string };
+  gender?: string;
+  onboarded?: boolean;
   createdAt: string;
 }
 
@@ -26,6 +34,10 @@ export interface UsersCursor {
 }
 
 export interface FindUsersPageParams {
+  view?: 'requests' | 'assigned';
+  search?: string;
+  filterGender?: string;
+  gender?: SupervisorScope;
   /** APIS §9.3 `role` filter; `null` = the unfiltered, all-roles directory. */
   role: UserRole | null;
   limit: number;
@@ -38,7 +50,7 @@ export interface UserDirectoryPage {
 }
 
 /**
- * How many accounts hold each role — the input to API-009's Admin
+ * How many accounts hold each role — the input to API-009's Supervisor
  * `staff_count` and `student_count` tiles (APIS §10.3). A role with no
  * account is simply absent from the map; the caller reads a missing role as
  * zero, which is a genuine count and not a defaulted unknown (DEC-B04).
@@ -56,12 +68,12 @@ export interface IUserRepository {
    */
   findPageByRole(params: FindUsersPageParams): Promise<UserDirectoryPage>;
   /**
-   * API-009's two Admin population tiles, from ONE `GROUP BY role` pass over
+   * API-009's two Supervisor population tiles, from ONE `GROUP BY role` pass over
    * `users` — never one `COUNT(*)` per role, and never a page of the
    * cursor-paginated directory measured by its length (APIS §9.1 puts no
    * total on any collection, so a page cannot answer this).
    */
-  countByRole(): Promise<UserRoleCounts>;
+  countByRole(gender?: SupervisorScope): Promise<UserRoleCounts>;
   save(user: User): Promise<User>;
   create(user: User): Promise<User>;
   promoteToStudent(
@@ -71,16 +83,12 @@ export interface IUserRepository {
     manager: EntityManager,
   ): Promise<void>;
   demoteToUser(userId: string, manager: EntityManager): Promise<void>;
-  /**
-   * Conditional promotion (BR-R03): flips `users.role` only while the row
-   * still holds `role = 'User'`. Returns false when the guard did not match,
-   * which the use case maps to `422 SOURCE_ROLE_NOT_USER` — this is what
-   * keeps a concurrent acceptance/promotion from widening the transition
-   * without any row locking (TS §20).
-   */
   hasCompletedOnboarding(userId: string): Promise<boolean>;
+  /** Compare-and-set the observed role, preserving any existing grant. */
   promoteFromUserRole(
     userId: string,
     role: PromotionTargetRole,
+    scope?: SupervisorScope,
+    previousRole?: UserRole,
   ): Promise<boolean>;
 }

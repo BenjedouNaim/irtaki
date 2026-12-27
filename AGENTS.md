@@ -6,6 +6,29 @@ If you (the agent) find this file inaccurate after a change you made, correct it
 
 ---
 
+## Approved workflow cleanup (2026-12-27)
+
+The current workflow supersedes the historical references below. Onboarding and
+roster assignment replace join requests and open/closed enrollment. A حلقة needs
+a teacher and can operate without an assistant. Student activities, memorization
+sessions and teacher attendance replace the legacy daily and weekly report
+flows, commitment scores and at-risk tracking. Audit and recovery screens are
+retired. Preserve historical records. Payment tracking and reminders are
+deferred. Only the membership removal notification (N-08) remains active.
+Supervisor (مشرف) replaces Admin and Assistant. Its Male, Female or Both
+scope covers all current and future users and حلقات of the relevant gender.
+Only مشرف الجميع (Both) can grant supervision to an onboarded account and
+must select a scope explicitly. A Student or Teacher may also supervise.
+Student and Teacher remain mutually exclusive. The shared profile switches
+between authorized roles. Only completed accounts without a role appear in
+الطلبات. Never infer access from a group assignment.
+The supervisor tabs are الحلقات, الطلبات, المستخدمون and الدفع (the shared
+payment placeholder). Within their scope supervisors can review registrations,
+assign and transfer students, and read group activity, student progress and
+current or past attendance. Attendance editing remains teacher-only. These
+read permissions supersede the teacher-only GET restrictions below.
+The previous Admin migrates to Both. No assistant assignment remains.
+
 ## Approved notification transport transition (2026-11-01)
 
 The user approved replacing Expo Push Service/EAS with direct Firebase Cloud

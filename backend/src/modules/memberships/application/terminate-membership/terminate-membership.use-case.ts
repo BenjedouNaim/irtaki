@@ -11,7 +11,7 @@ import { USER_REPOSITORY } from '../../../identity/domain/user.repository.interf
 import type { IUserRepository } from '../../../identity/domain/user.repository.interface';
 import { MEMBERSHIP_REPOSITORY } from '../../domain/membership.repository.interface';
 import type { IMembershipRepository } from '../../domain/membership.repository.interface';
-import { localDateInTimezone } from '../../../reports/domain/local-date';
+import { localDateInTimezone } from '../../../../shared/calendar/local-date';
 import { MembershipTerminatedEvent } from '../../domain/events/membership-terminated.event';
 import { TerminateMembershipResponseDto } from './terminate-membership-response.dto';
 

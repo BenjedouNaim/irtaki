@@ -14,7 +14,7 @@ import { GetMembershipProgressResponseDto } from './get-membership-progress-resp
  * F-PRG-03 / API-042 `GET /memberships/{id}/progress`.
  *
  * Staff scope is validated upstream by MembershipProgressScopeGuard (TS §15.2).
- * Admin bypasses ScopeGuard (DEC-C07); Teacher scope is verified before handler runs.
+ * Supervisor bypasses ScopeGuard (DEC-C07); Teacher scope is verified before handler runs.
  * If the membership or live coverage does not exist, returns 404 NOT_FOUND.
  */
 @Injectable()

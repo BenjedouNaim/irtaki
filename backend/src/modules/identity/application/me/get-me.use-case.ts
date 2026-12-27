@@ -23,6 +23,7 @@ export class GetMeUseCase {
     return {
       id: user.id,
       role: user.role,
+      ...(user.supervisorScope && { supervisor_scope: user.supervisorScope }),
       email: user.email,
       full_name: user.fullName,
       gender: user.gender,

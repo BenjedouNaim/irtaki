@@ -1,3 +1,4 @@
+import { readWeeklyAttendance } from './weekly-attendance';
 import {
   Injectable,
   ForbiddenException,
@@ -107,9 +108,10 @@ export class StudentActivitiesRepository {
     membershipId: string,
     weekStart: string,
   ) {
-    const [row] = await manager.query<{ present: boolean }[]>(
-      'SELECT present FROM student_weekly_attendance WHERE membership_id=$1 AND week_start=$2',
-      [membershipId, weekStart],
+    const [row] = await readWeeklyAttendance(
+      manager,
+      [membershipId],
+      weekStart,
     );
     return row?.present ?? null;
   }

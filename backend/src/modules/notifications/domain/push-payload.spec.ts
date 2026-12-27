@@ -28,7 +28,7 @@ describe('PushPayload (BR-46 / FR-NOTIF-07 / SAS §22.4)', () => {
     // (`OnlyPushPayload` maps every extra key to `never`), so the only way
     // to reach this at all is a cast — and the factory still strips it.
     const smuggled = {
-      eventType: 'N-07' as NotificationEventType,
+      eventType: 'N-08' as NotificationEventType,
       resourceId: 'membership-1',
       fullName: 'فاطمة',
       commitmentScore: 91,
@@ -45,7 +45,7 @@ describe('PushPayload (BR-46 / FR-NOTIF-07 / SAS §22.4)', () => {
 
   it('is frozen, so nothing can be attached after construction', () => {
     const payload = buildPushPayload({
-      eventType: 'N-01',
+      eventType: 'N-08',
       resourceId: 'membership-1',
     });
 
@@ -58,12 +58,12 @@ describe('PushPayload (BR-46 / FR-NOTIF-07 / SAS §22.4)', () => {
 
   it('serialises to JSON with the two fields only — what crosses EXT-03', () => {
     const payload = buildPushPayload({
-      eventType: 'N-06',
+      eventType: 'N-08',
       resourceId: 'membership-9',
     });
 
     expect(JSON.parse(JSON.stringify(payload))).toEqual({
-      eventType: 'N-06',
+      eventType: 'N-08',
       resourceId: 'membership-9',
     });
   });

@@ -35,6 +35,7 @@ export function TeacherAttendanceScreen({
   const [drafts, setDrafts] = useState<Record<string, Record<string, boolean>>>(
     {},
   );
+  const readOnly = useAuthStore((s) => s.role === 'Supervisor');
   const user = useAuthStore((state) => state.userId);
   const client = useQueryClient();
   const query = useTeacherAttendance(id, offset);
@@ -82,7 +83,7 @@ export function TeacherAttendanceScreen({
   );
   return (
     <View className="flex-1 bg-canvas dark:bg-canvas-dark">
-      <TopBar title="تسجيل الحضور" />
+      <TopBar title={readOnly ? 'حضور التسميع' : 'تسجيل الحضور'} />
       {query.isPending ? (
         <SkeletonLoader variant="row" count={5} />
       ) : query.isError || !data ? (
@@ -122,7 +123,7 @@ export function TeacherAttendanceScreen({
               >
                 {data.saved ? 'تمّ تسجيل الحضور' : 'لم يُسجّل الحضور'}
               </Text>
-              {data.students.length > 0 && (
+              {!readOnly && data.students.length > 0 && (
                 <Text
                   className={`${typography.bodySm} text-center text-fg-secondary dark:text-fg-secondary-dark`}
                 >
@@ -153,6 +154,29 @@ export function TeacherAttendanceScreen({
                   </Text>
                 </View>
                 {data.students.map((student) => {
+                  if (readOnly)
+                    return (
+                      <View
+                        key={student.membership_id}
+                        className={`${rowStart} items-center gap-3 min-h-14 border-t border-line dark:border-line-dark px-3`}
+                      >
+                        <Text
+                          style={arabicText}
+                          className={`${typography.bodyMdMedium} flex-1 text-fg dark:text-fg-dark`}
+                        >
+                          {student.full_name}
+                        </Text>
+                        <Text
+                          className={`${typography.bodyMd} text-fg-secondary dark:text-fg-secondary-dark`}
+                        >
+                          {student.present == null
+                            ? '—'
+                            : student.present
+                              ? 'حاضر'
+                              : 'غائب'}
+                        </Text>
+                      </View>
+                    );
                   const checked =
                     submitting.get(student.membership_id) ??
                     draft?.[student.membership_id] ??
@@ -207,36 +231,38 @@ export function TeacherAttendanceScreen({
               </View>
             )}
           </ScrollView>
-          <View className="gap-3 px-4 pt-2 pb-4">
-            {mutation.isError && (
-              <Banner
-                tone="error"
-                message={
-                  mutation.error instanceof ApiError &&
-                  mutation.error.errorCode === 'ATTENDANCE_ROSTER_CHANGED'
-                    ? 'تغيّرت قائمة الطلاب. راجع القائمة ثم أعد الحفظ.'
-                    : 'تعذّر حفظ الحضور. حاول مجددًا.'
+          {!readOnly && (
+            <View className="gap-3 px-4 pt-2 pb-4">
+              {mutation.isError && (
+                <Banner
+                  tone="error"
+                  message={
+                    mutation.error instanceof ApiError &&
+                    mutation.error.errorCode === 'ATTENDANCE_ROSTER_CHANGED'
+                      ? 'تغيّرت قائمة الطلاب. راجع القائمة ثم أعد الحفظ.'
+                      : 'تعذّر حفظ الحضور. حاول مجددًا.'
+                  }
+                />
+              )}
+              <Button
+                label="حفظ الحضور"
+                loading={mutation.isPending}
+                disabled={data.students.length === 0}
+                onPress={() =>
+                  mutation.mutate({
+                    week_start: data.week_start,
+                    students: data.students.map((student) => ({
+                      membership_id: student.membership_id,
+                      present:
+                        draft?.[student.membership_id] ??
+                        student.present ??
+                        false,
+                    })),
+                  })
                 }
               />
-            )}
-            <Button
-              label="حفظ الحضور"
-              loading={mutation.isPending}
-              disabled={data.students.length === 0}
-              onPress={() =>
-                mutation.mutate({
-                  week_start: data.week_start,
-                  students: data.students.map((student) => ({
-                    membership_id: student.membership_id,
-                    present:
-                      draft?.[student.membership_id] ??
-                      student.present ??
-                      false,
-                  })),
-                })
-              }
-            />
-          </View>
+            </View>
+          )}
         </>
       )}
     </View>

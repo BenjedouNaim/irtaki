@@ -26,9 +26,7 @@ import { AppModule } from '../../src/app.module';
 import {
   AUTH_THROTTLER,
   DEFAULT_AUTH_RATE_LIMIT,
-  DEFAULT_JOIN_REQUEST_RATE_LIMIT,
   DEFAULT_RATE_LIMITS,
-  JOIN_REQUEST_THROTTLER,
   RATE_LIMIT_WINDOW_SECONDS,
   buildThrottlerOptions,
 } from '../../src/config/rate-limit.config';
@@ -81,19 +79,13 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
     await cleanDatabase();
 
     const teacher = await seedUser(UserRole.Teacher);
-    const assistant = await seedUser(UserRole.Assistant);
     groupId = uuidv7();
     await dataSource.query(
       `INSERT INTO groups (
          id, name, gender, recitation_day, enrollment_status, lifecycle_state,
-         teacher_id, assistant_id, created_by, created_at, updated_at
-       ) VALUES ($1, $2, 'Male', 4, 'Open', 'Active', $3, $4, $3, now(), now())`,
-      [
-        groupId,
-        `${TEST_GROUP_PREFIX} ${uuidv7()}`,
-        teacher.userId,
-        assistant.userId,
-      ],
+         teacher_id,  created_by, created_at, updated_at
+       ) VALUES ($1, $2, 'Male', 4, 'Open', 'Active', $3, $3, now(), now())`,
+      [groupId, `${TEST_GROUP_PREFIX} ${uuidv7()}`, teacher.userId],
     );
   });
 
@@ -126,7 +118,7 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
       `DELETE FROM groups
         WHERE name LIKE $2
            OR teacher_id IN (SELECT id FROM users WHERE email LIKE $1)
-           OR assistant_id IN (SELECT id FROM users WHERE email LIKE $1)`,
+          `,
       [email, group],
     );
     await dataSource.query(
@@ -182,111 +174,21 @@ describe('Rate limiting (F-TEST-03, APIS §9.8 / NFR-22)', () => {
     expect(envelope.details).toBeUndefined();
   }
 
-  function submissionBody(): Record<string, unknown> {
-    return {
-      group_id: groupId,
-      full_name: 'مقدم طلب اختبار الحد',
-      gender: 'Male',
-      age: 24,
-      phone_number: '+21698123456',
-      occupation: 'مهندس',
-      city: 'تونس',
-      memorized_ahzab: [1, 2, 3, 4, 5],
-      tajweed_level: 'Intermediate',
-      studied_tajweed_theory: true,
-      studied_qalun: true,
-      fee_agreement: true,
-      program_goal: 'Memorization',
-    };
-  }
-
-  // ── the shipped configuration ─────────────────────────────────────────
-
   describe('configuration (APIS §9.8)', () => {
-    it('throttles exactly the two named scopes and no others', () => {
+    it('throttles exactly the authentication scope and no others', () => {
       const options = buildThrottlerOptions() as {
         throttlers: Array<{ name?: string; limit: number; ttl: number }>;
       };
-      expect(options.throttlers.map((t) => t.name)).toEqual([
-        AUTH_THROTTLER,
-        JOIN_REQUEST_THROTTLER,
-      ]);
+      expect(options.throttlers.map((t) => t.name)).toEqual([AUTH_THROTTLER]);
       expect(options.throttlers.map((t) => t.limit)).toEqual([
         DEFAULT_AUTH_RATE_LIMIT,
-        DEFAULT_JOIN_REQUEST_RATE_LIMIT,
       ]);
       // `ttl` is milliseconds in @nestjs/throttler v6.
       expect(options.throttlers.map((t) => t.ttl)).toEqual([
         RATE_LIMIT_WINDOW_SECONDS * 1000,
-        RATE_LIMIT_WINDOW_SECONDS * 1000,
       ]);
     });
   });
-
-  // ── POST /join-requests, per user (runs first: it spends no auth budget)
-
-  describe('POST /join-requests (queue flooding, ISS-19, tracked per user)', () => {
-    let flooder: SeededUser;
-
-    it(`answers 429 RATE_LIMITED once ${DEFAULT_JOIN_REQUEST_RATE_LIMIT} submissions in the window are exceeded`, async () => {
-      flooder = await seedUser(UserRole.User);
-      const token = await accessTokenFor(flooder);
-      const statuses: number[] = [];
-
-      for (
-        let attempt = 0;
-        attempt <= DEFAULT_JOIN_REQUEST_RATE_LIMIT;
-        attempt += 1
-      ) {
-        const response = await request(app.getHttpServer())
-          .post('/api/v1/join-requests')
-          .set('Authorization', `Bearer ${token}`)
-          .send(submissionBody());
-        statuses.push(response.status);
-        if (attempt === DEFAULT_JOIN_REQUEST_RATE_LIMIT) {
-          expectRateLimitedEnvelope(response.body);
-        }
-      }
-
-      // Everything inside the budget is answered on its merits (201, then
-      // 409 for DB-UQ-03); only the request past the limit is throttled.
-      expect(statuses.slice(0, DEFAULT_JOIN_REQUEST_RATE_LIMIT)).not.toContain(
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-      expect(statuses[DEFAULT_JOIN_REQUEST_RATE_LIMIT]).toBe(
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-
-      const rows: Array<{ count: string }> = await dataSource.query(
-        'SELECT count(*) FROM join_requests WHERE user_id = $1',
-        [flooder.userId],
-      );
-      expect(Number(rows[0].count)).toBe(1);
-    });
-
-    it('is tracked per user (TS §16), so a flooder never locks another applicant out', async () => {
-      const innocent = await seedUser(UserRole.User);
-      const token = await accessTokenFor(innocent);
-
-      const response = await request(app.getHttpServer())
-        .post('/api/v1/join-requests')
-        .set('Authorization', `Bearer ${token}`)
-        .send(submissionBody());
-
-      expect(response.status).not.toBe(HttpStatus.TOO_MANY_REQUESTS);
-      expect(response.status).toBe(HttpStatus.CREATED);
-    });
-
-    it('spends no /auth/* budget — the two throttlers are independent', async () => {
-      // The join-request budget above is exhausted for `flooder` and the
-      // submissions came from this same IP; `/auth/*` must be untouched.
-      const response = await authRequest();
-      expect(response.status).not.toBe(HttpStatus.TOO_MANY_REQUESTS);
-      expect(response.status).toBe(HttpStatus.UNAUTHORIZED);
-    });
-  });
-
-  // ── /auth/*, per IP ───────────────────────────────────────────────────
 
   describe('/auth/* (credential stuffing, tracked per client IP)', () => {
     it(`answers 429 RATE_LIMITED on request ${DEFAULT_AUTH_RATE_LIMIT + 1} of the window`, async () => {

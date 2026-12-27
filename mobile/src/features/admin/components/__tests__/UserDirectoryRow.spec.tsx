@@ -1,21 +1,21 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as usersApi from '@/shared/api/users.client';
 import { UserDirectoryRow, roleLabel } from '../UserDirectoryRow';
 
 jest.mock('@/shared/api/users.client');
 
-function renderRow(user: usersApi.UserListItem) {
+function renderRow(user: usersApi.UserListItem, onOpen = jest.fn()) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Infinity },
-      mutations: { retry: false },
+      mutations: { retry: false, gcTime: Infinity },
     },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <UserDirectoryRow user={user} />
+      <UserDirectoryRow user={user} onOpen={onOpen} />
     </QueryClientProvider>,
   );
 }
@@ -33,35 +33,25 @@ function user(
 }
 
 describe('UserDirectoryRow (SCR-32, Figma 42:437)', () => {
-  it('offers the promote action on a role=User row only (BR-R03)', () => {
-    const { getByTestId, queryByTestId } = renderRow(user());
-
-    expect(getByTestId('promote-user-u1-button')).toBeTruthy();
-    // The badge slot belongs to the action on this row, not to a role label.
-    expect(queryByTestId('user-row-u1-badge')).toBeNull();
+  it('opens one detail for a dual-role account and shows both roles', () => {
+    const open = jest.fn();
+    const { getByTestId } = renderRow(
+      user({ role: 'Student', supervisor_scope: 'Female' }),
+      open,
+    );
+    expect(getByTestId('user-row-u1-subtitle')).toHaveTextContent(
+      'طالب · مشرف · إناث · mounir@example.com',
+    );
+    fireEvent.press(getByTestId('user-row-u1'));
+    expect(open).toHaveBeenCalledTimes(1);
   });
-
   it.each([
     ['Teacher', 'معلّم'],
-    ['Assistant', 'مساعد'],
     ['Student', 'طالب'],
-    ['Admin', 'مدير'],
-  ])(
-    'shows the %s role badge and no promote action — promotion would fail there',
-    (role, label) => {
-      const { getByTestId, queryByTestId } = renderRow(
-        user({ role, full_name: 'اسم' }),
-      );
-
-      expect(queryByTestId('promote-user-u1-button')).toBeNull();
-      expect(getByTestId('user-row-u1-badge')).toBeTruthy();
-      expect(getByTestId('user-row-u1-badge').props.accessibilityLabel).toBe(
-        `الحالة: ${label}`,
-      );
-      expect(roleLabel(role)).toBe(label);
-    },
-  );
-
+    ['Supervisor', 'مشرف'],
+  ])('labels %s', (role, label) => {
+    expect(roleLabel(role)).toBe(label);
+  });
   it('titles the row with the full name and puts the role and email underneath', () => {
     const { getByTestId } = renderRow(user({ role: 'Teacher' }));
 

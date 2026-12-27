@@ -25,7 +25,4 @@ export class CreateGroupDto {
 
   @IsUUID('all', { message: 'معرف المعلم غير صالح' })
   teacher_id!: string;
-
-  @IsUUID('all', { message: 'معرف المساعد غير صالح' })
-  assistant_id!: string;
 }

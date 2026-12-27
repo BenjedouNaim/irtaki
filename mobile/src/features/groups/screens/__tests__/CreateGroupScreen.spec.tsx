@@ -23,7 +23,6 @@ const NO_MORE = { next_cursor: null, has_more: false };
 
 describe('CreateGroupScreen (SCR-28, Figma 39:230)', () => {
   const TEACHER_ID = '11111111-1111-1111-1111-111111111111';
-  const ASSISTANT_ID = '33333333-3333-3333-3333-333333333333';
 
   const mockTeachers: usersApi.UserListItem[] = [
     {
@@ -40,35 +39,17 @@ describe('CreateGroupScreen (SCR-28, Figma 39:230)', () => {
     },
   ];
 
-  const mockAssistants: usersApi.UserListItem[] = [
-    {
-      id: ASSISTANT_ID,
-      email: 'assistant1@test.com',
-      full_name: 'الأستاذ سامي المهدوي',
-      role: 'Assistant',
-    },
-    {
-      id: '44444444-4444-4444-4444-444444444444',
-      email: 'assistant2@test.com',
-      full_name: null, // Test fallback to email
-      role: 'Assistant',
-    },
-  ];
-
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(usersApi, 'listUsersByRole').mockImplementation((role) => {
       if (role === 'Teacher') {
         return Promise.resolve({ data: mockTeachers, pagination: NO_MORE });
       }
-      if (role === 'Assistant') {
-        return Promise.resolve({ data: mockAssistants, pagination: NO_MORE });
-      }
       return Promise.resolve({ data: [], pagination: NO_MORE });
     });
   });
 
-  /** Picks a teacher and an assistant through the picker sheets. */
+  /** Picks a teacher through the picker sheets. */
   async function chooseStaff(
     findByTestId: (id: string) => Promise<any>,
     getByTestId: (id: string) => any,
@@ -76,10 +57,6 @@ describe('CreateGroupScreen (SCR-28, Figma 39:230)', () => {
     fireEvent.press(await findByTestId('teacher-picker'));
     await act(async () => {
       fireEvent.press(getByTestId(`teacher-option-${TEACHER_ID}`));
-    });
-    fireEvent.press(getByTestId('assistant-picker'));
-    await act(async () => {
-      fireEvent.press(getByTestId(`assistant-option-${ASSISTANT_ID}`));
     });
   }
 
@@ -92,11 +69,7 @@ describe('CreateGroupScreen (SCR-28, Figma 39:230)', () => {
       'مجموعة جديدة',
     );
     expect(getByText('إعداد المجموعة')).toBeTruthy();
-    expect(
-      getByText(
-        'تُنشأ المجموعة مغلقة التسجيل ونشطة. يوم التسميع لا يُعدَّل لاحقًا.',
-      ),
-    ).toBeTruthy();
+    expect(getByText('تُنشأ الحلقة نشطة.')).toBeTruthy();
     expect(getByTestId('group-name-input')).toBeTruthy();
     expect(getByText('يجب أن يكون فريدًا')).toBeTruthy();
     expect(getByTestId('gender-Male')).toBeTruthy();
@@ -109,12 +82,8 @@ describe('CreateGroupScreen (SCR-28, Figma 39:230)', () => {
     // Staff loaded → pickers with placeholders; candidates live in the sheet.
     expect(await findByTestId('teacher-picker')).toBeTruthy();
     expect(getByText('اختر المعلّم')).toBeTruthy();
-    expect(getByText('اختر المساعد')).toBeTruthy();
+    expect(queryByText('اختر المساعد')).toBeNull();
     expect(queryByText('الشيخ محمد المنصوري')).toBeNull();
-
-    fireEvent.press(getByTestId('assistant-picker'));
-    expect(getByText('الأستاذ سامي المهدوي')).toBeTruthy();
-    expect(getByText('assistant2@test.com')).toBeTruthy(); // Email fallback
   });
 
   it('displays client-side validation errors when submitting with empty fields', async () => {
@@ -128,7 +97,6 @@ describe('CreateGroupScreen (SCR-28, Figma 39:230)', () => {
     expect(await findByText('يرجى تحديد الجنس')).toBeTruthy();
     expect(await findByText('يرجى تحديد يوم التسميع')).toBeTruthy();
     expect(await findByText('يرجى اختيار المعلّم')).toBeTruthy();
-    expect(await findByText('يرجى اختيار المساعد')).toBeTruthy();
   });
 
   it('shows the fixed-day helper once a day is chosen', async () => {
@@ -219,15 +187,10 @@ describe('CreateGroupScreen (SCR-28, Figma 39:230)', () => {
         name: 'حلقة قالون النموذجية',
         gender: 'Male',
         recitation_day: 5,
-        enrollment_status: 'Closed',
         lifecycle_state: 'Active',
         teacher: {
           id: TEACHER_ID,
           full_name: 'الشيخ محمد المنصوري',
-        },
-        assistant: {
-          id: ASSISTANT_ID,
-          full_name: 'الأستاذ سامي المهدوي',
         },
       },
     });
@@ -249,7 +212,6 @@ describe('CreateGroupScreen (SCR-28, Figma 39:230)', () => {
     await chooseStaff(findByTestId, getByTestId);
     // The chosen staff now show on the picker rows.
     expect(getByText('الشيخ محمد المنصوري')).toBeTruthy();
-    expect(getByText('الأستاذ سامي المهدوي')).toBeTruthy();
 
     await act(async () => {
       fireEvent.press(getByTestId('create-group-submit-button'));
@@ -261,7 +223,6 @@ describe('CreateGroupScreen (SCR-28, Figma 39:230)', () => {
         gender: 'Male',
         recitation_day: 5,
         teacher_id: TEACHER_ID,
-        assistant_id: ASSISTANT_ID,
       });
       expect(onSuccess).toHaveBeenCalledWith(createdGroupId);
     });
@@ -281,7 +242,7 @@ describe('CreateGroupScreen (SCR-28, Figma 39:230)', () => {
         if (role === 'Teacher') {
           return Promise.resolve({ data: mockTeachers, pagination: NO_MORE });
         }
-        return Promise.resolve({ data: mockAssistants, pagination: NO_MORE });
+        return Promise.resolve({ data: [], pagination: NO_MORE });
       });
 
     const { getByTestId, findByText, findByTestId } = render(

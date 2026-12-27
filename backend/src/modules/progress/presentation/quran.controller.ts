@@ -13,26 +13,14 @@ export class QuranController {
     private readonly getHizbBoundariesUseCase: GetHizbBoundariesUseCase,
   ) {}
 
-  @Roles(
-    UserRole.Admin,
-    UserRole.Teacher,
-    UserRole.Assistant,
-    UserRole.Student,
-    UserRole.User,
-  )
+  @Roles(UserRole.Supervisor, UserRole.Teacher, UserRole.Student, UserRole.User)
   @Header('Cache-Control', 'public, max-age=604800')
   @Get('surahs')
   async listSurahs(): Promise<ListSurahsResponseDto> {
     return this.listSurahsUseCase.execute();
   }
 
-  @Roles(
-    UserRole.Admin,
-    UserRole.Teacher,
-    UserRole.Assistant,
-    UserRole.Student,
-    UserRole.User,
-  )
+  @Roles(UserRole.Supervisor, UserRole.Teacher, UserRole.Student, UserRole.User)
   @Header('Cache-Control', 'public, max-age=604800')
   @Get('hizb-boundaries')
   async listHizbBoundaries(): Promise<ListHizbBoundariesResponseDto> {

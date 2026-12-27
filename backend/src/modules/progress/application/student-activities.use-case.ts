@@ -38,8 +38,8 @@ import {
   addDays,
   localDateInTimezone,
   isoDayOfWeek,
-} from '../../reports/domain/local-date';
-import { reportingWeekContaining } from '../../reports/domain/reporting-week';
+} from '../../../shared/calendar/local-date';
+import { reportingWeekContaining } from '../../../shared/calendar/reporting-week';
 
 export const CENTER_TIMEZONE = 'Africa/Tunis';
 type HistoryContext = Omit<StudentActivityContext, 'memorization_direction'> & {

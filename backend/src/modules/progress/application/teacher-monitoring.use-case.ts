@@ -1,3 +1,5 @@
+import { attendanceWindow } from '../infrastructure/weekly-attendance';
+import type { MonitoringViewer } from '../infrastructure/teacher-monitoring.repository';
 import {
   ConflictException,
   Inject,
@@ -22,8 +24,8 @@ import {
   daysBetween,
   isoDayOfWeek,
   localDateInTimezone,
-} from '../../reports/domain/local-date';
-import { reportingWeekContaining } from '../../reports/domain/reporting-week';
+} from '../../../shared/calendar/local-date';
+import { reportingWeekContaining } from '../../../shared/calendar/reporting-week';
 import {
   CENTER_TIMEZONE,
   countWeek,
@@ -102,12 +104,12 @@ export class TeacherMonitoringUseCase {
     };
   }
   async group(
-    teacherId: string,
+    viewer: MonitoringViewer,
     groupId: string,
     offset = 0,
     now = new Date(),
   ) {
-    const { group, students } = await this.repository.group(teacherId, groupId);
+    const { group, students } = await this.repository.group(viewer, groupId);
     const today = localDateInTimezone(now, CENTER_TIMEZONE);
     const week = groupWeek(group, students, today, offset);
     const [surahs, hizbs] = await Promise.all([
@@ -131,14 +133,14 @@ export class TeacherMonitoringUseCase {
     };
   }
   async attendance(
-    teacherId: string,
+    viewer: MonitoringViewer,
     groupId: string,
     offset: number,
     now = new Date(),
   ) {
     const today = localDateInTimezone(now, CENTER_TIMEZONE);
     return this.repository.withAttendanceRoster(
-      teacherId,
+      viewer,
       groupId,
       false,
       async (group, roster, manager) => {
@@ -195,15 +197,20 @@ export class TeacherMonitoringUseCase {
     );
   }
   async student(
-    teacherId: string,
+    viewer: MonitoringViewer,
     membershipId: string,
     offset: number,
     now = new Date(),
   ) {
-    const student = await this.repository.student(teacherId, membershipId);
+    const student = await this.repository.student(viewer, membershipId);
     const centerToday = localDateInTimezone(now, CENTER_TIMEZONE);
     const activityToday = localDateInTimezone(now, student.timezone);
     const week = selectActivityWeek(student, centerToday, offset);
+    const { earliest, latest } = attendanceWindow(week.week_start);
+    const recordedWeek = Object.keys(student.attendance_by_week)
+      .filter((date) => date >= earliest && date <= latest)
+      .sort()
+      .at(-1);
     const [surahs, hizbs] = await Promise.all([
       this.surahs.findAll(),
       this.hizbs.findAll(),
@@ -224,7 +231,9 @@ export class TeacherMonitoringUseCase {
       ...week,
       days,
       summary: summarizeActivityWeek(student, days, surahs),
-      attendance: student.attendance_by_week[week.week_start] ?? null,
+      attendance: recordedWeek
+        ? student.attendance_by_week[recordedWeek]
+        : null,
       progress: progress(student, hizbs, centerToday),
     };
   }

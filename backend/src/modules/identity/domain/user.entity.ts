@@ -1,6 +1,8 @@
 import { uuidv7 } from 'uuidv7';
 import {
   PROMOTION_TARGET_ROLES,
+  SUPERVISOR_SCOPES,
+  SupervisorScope,
   PromotionTargetRole,
   UserRole,
 } from './user-role.enum';
@@ -14,6 +16,7 @@ export interface CreateUserProps {
   email: string;
   firebaseUid: string;
   role?: UserRole;
+  supervisorScope?: SupervisorScope | null;
   fullName?: string | null;
   gender?: 'Male' | 'Female' | null;
   timezone: string;
@@ -25,6 +28,10 @@ export class User {
   private readonly _id: string;
   private _email: string;
   private _firebaseUid: string;
+  private _supervisorScope: SupervisorScope | null;
+  get supervisorScope() {
+    return this._supervisorScope;
+  }
   private _role: UserRole;
   private _fullName: string | null;
   private _gender: 'Male' | 'Female' | null;
@@ -36,6 +43,7 @@ export class User {
     this._id = props.id ?? uuidv7();
     this._email = props.email.toLowerCase().trim();
     this._firebaseUid = props.firebaseUid;
+    this._supervisorScope = props.supervisorScope ?? null;
     this._role = props.role ?? UserRole.User;
     this._fullName = props.fullName ?? null;
     this._gender = props.gender ?? null;
@@ -85,21 +93,26 @@ export class User {
     this._updatedAt = new Date();
   }
 
-  /**
-   * UC-17 — promote this account to Teacher or Assistant (BR-R03).
-   *
-   * The source role must be exactly `User`; every other role is rejected,
-   * which is what makes demotion and role reassignment impossible through
-   * this transition rather than merely unimplemented (SAS §26 EC-22).
-   */
-  promoteTo(role: PromotionTargetRole): void {
-    if (this._role !== UserRole.User) {
-      throw new SourceRoleNotUserError();
-    }
-    if (!PROMOTION_TARGET_ROLES.includes(role)) {
+  // Student and Teacher share one exclusive slot. Supervision is additive.
+  promoteTo(role: PromotionTargetRole, scope?: SupervisorScope): void {
+    if (!PROMOTION_TARGET_ROLES.includes(role))
       throw new InvalidPromotionTargetRoleError();
+    if (role === UserRole.Supervisor) {
+      if (this._supervisorScope || this._role === UserRole.Supervisor)
+        throw new SourceRoleNotUserError();
+      if (!scope || !SUPERVISOR_SCOPES.includes(scope))
+        throw new InvalidPromotionTargetRoleError();
+      this._supervisorScope = scope;
+      if (this._role === UserRole.User) this._role = role;
+    } else {
+      if (
+        this._role !== UserRole.User &&
+        !(this._role === UserRole.Supervisor && this._supervisorScope)
+      )
+        throw new SourceRoleNotUserError();
+      if (scope !== undefined) throw new InvalidPromotionTargetRoleError();
+      this._role = role;
     }
-    this._role = role;
     this._updatedAt = new Date();
   }
 }

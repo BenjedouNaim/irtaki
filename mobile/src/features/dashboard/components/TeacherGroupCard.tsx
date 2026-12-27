@@ -4,7 +4,7 @@ import { Icon } from '@/shared/components/Icon';
 import { typography } from '@/shared/theme/typography';
 import { arabicText } from '@/shared/theme/arabicText';
 import { rowStart } from '@/shared/theme/rtl';
-import { ARABIC_WEEKDAYS } from '@/features/dailyReports/utils/arabicDate';
+import { ARABIC_WEEKDAYS } from '@/shared/utils/arabicDate';
 import type { TeacherGroupDto } from '@/shared/api/dashboard.client';
 export function TeacherGroupCard({
   group,

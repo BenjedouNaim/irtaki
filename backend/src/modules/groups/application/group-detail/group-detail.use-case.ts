@@ -24,7 +24,7 @@ export class GroupDetailUseCase {
     groupId: string,
   ): Promise<GroupDetailResponseDto> {
     switch (role) {
-      case UserRole.Admin: {
+      case UserRole.Supervisor: {
         const row = await this.groupRepository.findByIdForDetail(groupId);
         if (!row) {
           throw new ForbiddenException();
@@ -34,8 +34,7 @@ export class GroupDetailUseCase {
         };
       }
 
-      case UserRole.Teacher:
-      case UserRole.Assistant: {
+      case UserRole.Teacher: {
         const rows = await this.groupRepository.findByStaffIdForList(userId);
         const row = rows.find((r) => r.id === groupId);
         if (!row) {
@@ -71,15 +70,10 @@ export class GroupDetailUseCase {
       name: row.name,
       gender: row.gender,
       recitation_day: row.recitation_day,
-      enrollment_status: row.enrollment_status,
       lifecycle_state: row.lifecycle_state,
       teacher: {
         id: row.teacher.id,
         full_name: row.teacher.full_name,
-      },
-      assistant: {
-        id: row.assistant.id,
-        full_name: row.assistant.full_name,
       },
     };
   }
@@ -89,7 +83,6 @@ export class GroupDetailUseCase {
       id: row.id,
       name: row.name,
       recitation_day: row.recitation_day,
-      enrollment_status: row.enrollment_status,
     };
   }
 }

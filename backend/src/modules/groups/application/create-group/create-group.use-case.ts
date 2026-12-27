@@ -1,11 +1,11 @@
+import type { SupervisorScope } from '../../../identity/domain/user-role.enum';
 import {
   ConflictException,
   Inject,
+  ForbiddenException,
   Injectable,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { uuidv7 } from 'uuidv7';
 import {
   GROUP_REPOSITORY,
@@ -16,7 +16,6 @@ import { USER_REPOSITORY } from '../../../identity/domain/user.repository.interf
 import type { IUserRepository } from '../../../identity/domain/user.repository.interface';
 
 import { UserRole } from '../../../identity/domain/user-role.enum';
-import { AuditEntryTypeOrmEntity } from '../../../identity/infrastructure/audit-entry.typeorm-entity';
 import { CreateGroupDto } from './create-group.dto';
 import { CreateGroupResponseDto } from './create-group-response.dto';
 
@@ -27,20 +26,20 @@ export class CreateGroupUseCase {
     private readonly groupRepository: IGroupRepository,
     @Inject(USER_REPOSITORY)
     private readonly userRepository: IUserRepository,
-    @InjectRepository(AuditEntryTypeOrmEntity)
-    private readonly auditRepository: Repository<AuditEntryTypeOrmEntity>,
   ) {}
 
   async execute(
     actorId: string,
     dto: CreateGroupDto,
+    scope?: SupervisorScope,
   ): Promise<CreateGroupResponseDto> {
-    // 1. VR-24: Validate teacher and assistant roles (check both without short-circuiting)
-    const [teacher, assistant] = await Promise.all([
-      this.userRepository.findById(dto.teacher_id),
-      this.userRepository.findById(dto.assistant_id),
-    ]);
-
+    const teacher = await this.userRepository.findById(dto.teacher_id);
+    if (
+      scope &&
+      scope !== 'Both' &&
+      (teacher?.gender !== scope || dto.gender !== scope)
+    )
+      throw new ForbiddenException();
     const details: Array<{ field: string; rule: string; message: string }> = [];
 
     if (!teacher || teacher.role !== UserRole.Teacher) {
@@ -48,14 +47,6 @@ export class CreateGroupUseCase {
         field: 'teacher_id',
         rule: 'VR-24',
         message: 'المستخدم المحدد ليس معلماً مؤهلاً',
-      });
-    }
-
-    if (!assistant || assistant.role !== UserRole.Assistant) {
-      details.push({
-        field: 'assistant_id',
-        rule: 'VR-24',
-        message: 'المستخدم المحدد ليس مساعداً إدارياً مؤهلاً',
       });
     }
 
@@ -80,7 +71,6 @@ export class CreateGroupUseCase {
       });
     }
 
-    // 3. Insert new group with explicit 'Closed' and 'Active' statuses
     const groupId = uuidv7();
     let newGroup: GroupListRow;
 
@@ -90,10 +80,8 @@ export class CreateGroupUseCase {
         name: normalizedName,
         gender: dto.gender,
         recitationDay: dto.recitation_day,
-        enrollmentStatus: 'Closed',
         lifecycleState: 'Active',
         teacherId: dto.teacher_id,
-        assistantId: dto.assistant_id,
         createdBy: actorId,
       });
     } catch (err: unknown) {
@@ -117,30 +105,6 @@ export class CreateGroupUseCase {
       throw err;
     }
 
-    // 4. Audit write (best-effort resilience per RegisterUseCase pattern)
-    try {
-      const audit = new AuditEntryTypeOrmEntity();
-      audit.id = uuidv7();
-      audit.actorId = actorId;
-      audit.action = 'GROUP_CREATED';
-      audit.targetType = 'Group';
-      audit.targetId = newGroup.id;
-      audit.previousValue = null;
-      audit.newValue = {
-        name: newGroup.name,
-        gender: newGroup.gender,
-        recitation_day: newGroup.recitation_day,
-        teacher_id: dto.teacher_id,
-        assistant_id: dto.assistant_id,
-        enrollment_status: 'Closed',
-        lifecycle_state: 'Active',
-      };
-      audit.occurredAt = new Date();
-      await this.auditRepository.save(audit);
-    } catch {
-      // Audit failure must not block group creation
-    }
-
     // 5. Return created group DTO
     return {
       data: {
@@ -148,10 +112,8 @@ export class CreateGroupUseCase {
         name: newGroup.name,
         gender: newGroup.gender,
         recitation_day: newGroup.recitation_day,
-        enrollment_status: newGroup.enrollment_status,
         lifecycle_state: newGroup.lifecycle_state,
         teacher: newGroup.teacher,
-        assistant: newGroup.assistant,
       },
     };
   }

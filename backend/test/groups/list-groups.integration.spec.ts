@@ -38,10 +38,10 @@ describe('GET /groups (API-010 Integration)', () => {
     dataSource = app.get(DataSource);
 
     await dataSource.query(
-      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com'))",
+      "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com'))",
     );
     await dataSource.query(
-      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com')",
+      "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com')",
     );
     await dataSource.query(
       "DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com')",
@@ -54,10 +54,10 @@ describe('GET /groups (API-010 Integration)', () => {
   afterAll(async () => {
     if (dataSource?.isInitialized) {
       await dataSource.query(
-        "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com'))",
+        "DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR group_id IN (SELECT id FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com'))",
       );
       await dataSource.query(
-        "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR assistant_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com')",
+        "DELETE FROM groups WHERE teacher_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com') OR created_by IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com')",
       );
       await dataSource.query(
         "DELETE FROM audit_entries WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@test-groups.com')",
@@ -75,10 +75,10 @@ describe('GET /groups (API-010 Integration)', () => {
     fullName: string | null = null,
     gender: 'Male' | 'Female' | null = null,
   ): Promise<{ accessToken: string; userId: string; userEmail: string }> {
-    if (role === UserRole.Admin) {
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -127,14 +127,13 @@ describe('GET /groups (API-010 Integration)', () => {
     enrollmentStatus?: 'Open' | 'Closed';
     lifecycleState?: 'Active' | 'Archived';
     teacherId: string;
-    assistantId: string;
     createdBy: string;
     createdAt?: Date;
   }): Promise<string> {
     const groupId = params.id ?? uuidv7();
     await dataSource.query(
-      `INSERT INTO groups (id, name, gender, recitation_day, enrollment_status, lifecycle_state, teacher_id, assistant_id, created_by, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      `INSERT INTO groups (id, name, gender, recitation_day, enrollment_status, lifecycle_state, teacher_id,  created_by, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         groupId,
         params.name,
@@ -143,7 +142,6 @@ describe('GET /groups (API-010 Integration)', () => {
         params.enrollmentStatus ?? 'Open',
         params.lifecycleState ?? 'Active',
         params.teacherId,
-        params.assistantId,
         params.createdBy,
         params.createdAt ?? new Date(),
         new Date(),
@@ -182,23 +180,17 @@ describe('GET /groups (API-010 Integration)', () => {
     });
   });
 
-  describe('Admin scope', () => {
-    it('returns all groups with full shape including embedded teacher and assistant objects', async () => {
+  describe('Supervisor scope', () => {
+    it('returns all groups with full shape including embedded teacher details', async () => {
       const admin = await registerAndLogin(
         'admin-groups@test-groups.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
 
       const teacher = await registerAndLogin(
         `teacher-a-${Date.now()}@test-groups.com`,
         UserRole.Teacher,
         'الشيخ بن عاشور',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        `assistant-a-${Date.now()}@test-groups.com`,
-        UserRole.Assistant,
-        'الأستاذ الصادق',
         'Male',
       );
 
@@ -208,7 +200,6 @@ describe('GET /groups (API-010 Integration)', () => {
         gender: 'Male',
         recitationDay: 1,
         teacherId: teacher.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -229,25 +220,20 @@ describe('GET /groups (API-010 Integration)', () => {
         name: uniqueGroupName,
         gender: 'Male',
         recitation_day: 1,
-        enrollment_status: 'Open',
         lifecycle_state: 'Active',
         teacher: {
           id: teacher.userId,
           full_name: 'الشيخ بن عاشور',
         },
-        assistant: {
-          id: assistant.userId,
-          full_name: 'الأستاذ الصادق',
-        },
       });
     });
   });
 
-  describe('Teacher / Assistant scope & Negative IDOR tests', () => {
+  describe('Teacher scope & Negative IDOR tests', () => {
     it('Teacher sees only assigned groups and NOT unassigned groups', async () => {
       const admin = await registerAndLogin(
         'admin-groups@test-groups.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
 
       const teacher1 = await registerAndLogin(
@@ -262,19 +248,12 @@ describe('GET /groups (API-010 Integration)', () => {
         'الشيخ 2',
         'Male',
       );
-      const assistant = await registerAndLogin(
-        `assistant-comm-${Date.now()}@test-groups.com`,
-        UserRole.Assistant,
-        'المساعد العام',
-        'Male',
-      );
 
       const group1Id = await seedGroup({
         name: `حلقة المعلم 1-${Date.now()}`,
         gender: 'Male',
         recitationDay: 2,
         teacherId: teacher1.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -283,7 +262,6 @@ describe('GET /groups (API-010 Integration)', () => {
         gender: 'Male',
         recitationDay: 3,
         teacherId: teacher2.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -298,80 +276,19 @@ describe('GET /groups (API-010 Integration)', () => {
       // Negative / IDOR check: teacher2's group is strictly excluded
       expect(returnedGroupIds).not.toContain(group2Id);
     });
-
-    it('Assistant sees only assigned groups and NOT unassigned groups', async () => {
-      const admin = await registerAndLogin(
-        'admin-groups@test-groups.com',
-        UserRole.Admin,
-      );
-
-      const teacher = await registerAndLogin(
-        `teacher-ast-${Date.now()}@test-groups.com`,
-        UserRole.Teacher,
-        'الشيخ المربي',
-        'Male',
-      );
-      const assistant1 = await registerAndLogin(
-        `assistant1-${Date.now()}@test-groups.com`,
-        UserRole.Assistant,
-        'المساعد 1',
-        'Male',
-      );
-      const assistant2 = await registerAndLogin(
-        `assistant2-${Date.now()}@test-groups.com`,
-        UserRole.Assistant,
-        'المساعد 2',
-        'Male',
-      );
-
-      const group1Id = await seedGroup({
-        name: `حلقة المساعد 1-${Date.now()}`,
-        gender: 'Male',
-        recitationDay: 4,
-        teacherId: teacher.userId,
-        assistantId: assistant1.userId,
-        createdBy: admin.userId,
-      });
-
-      const group2Id = await seedGroup({
-        name: `حلقة المساعد 2-${Date.now()}`,
-        gender: 'Male',
-        recitationDay: 5,
-        teacherId: teacher.userId,
-        assistantId: assistant2.userId,
-        createdBy: admin.userId,
-      });
-
-      const res = await request(app.getHttpServer())
-        .get('/api/v1/groups')
-        .set('Authorization', `Bearer ${assistant1.accessToken}`)
-        .expect(HttpStatus.OK);
-
-      const body = res.body as { data: GroupListItemDto[] };
-      const returnedGroupIds = body.data.map((g) => g.id);
-      expect(returnedGroupIds).toContain(group1Id);
-      // Negative / IDOR check: assistant2's group is strictly excluded
-      expect(returnedGroupIds).not.toContain(group2Id);
-    });
   });
 
   describe('Student scope', () => {
     it('returns limited shape with only assigned group and stripped staff/internal fields', async () => {
       const admin = await registerAndLogin(
         'admin-groups@test-groups.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
 
       const teacher = await registerAndLogin(
         `teacher-stu-${Date.now()}@test-groups.com`,
         UserRole.Teacher,
         'المعلم فلان',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        `assistant-stu-${Date.now()}@test-groups.com`,
-        UserRole.Assistant,
-        'المساعد فلان',
         'Male',
       );
       const student = await registerAndLogin(
@@ -387,7 +304,6 @@ describe('GET /groups (API-010 Integration)', () => {
         gender: 'Male',
         recitationDay: 6,
         teacherId: teacher.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
       });
 
@@ -408,7 +324,6 @@ describe('GET /groups (API-010 Integration)', () => {
             id: groupId,
             name: groupName,
             recitation_day: 6,
-            enrollment_status: 'Open',
           },
         ],
       });
@@ -460,19 +375,13 @@ describe('GET /groups (API-010 Integration)', () => {
     it('returns groups ordered by created_at DESC with no pagination key', async () => {
       const admin = await registerAndLogin(
         'admin-groups@test-groups.com',
-        UserRole.Admin,
+        UserRole.Supervisor,
       );
 
       const teacher = await registerAndLogin(
         `teacher-sort-${Date.now()}@test-groups.com`,
         UserRole.Teacher,
         'معلم الترتيب',
-        'Male',
-      );
-      const assistant = await registerAndLogin(
-        `assistant-sort-${Date.now()}@test-groups.com`,
-        UserRole.Assistant,
-        'مساعد الترتيب',
         'Male',
       );
 
@@ -485,7 +394,6 @@ describe('GET /groups (API-010 Integration)', () => {
         gender: 'Male',
         recitationDay: 1,
         teacherId: teacher.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
         createdAt: time1,
       });
@@ -495,7 +403,6 @@ describe('GET /groups (API-010 Integration)', () => {
         gender: 'Male',
         recitationDay: 2,
         teacherId: teacher.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
         createdAt: time2,
       });
@@ -505,7 +412,6 @@ describe('GET /groups (API-010 Integration)', () => {
         gender: 'Male',
         recitationDay: 3,
         teacherId: teacher.userId,
-        assistantId: assistant.userId,
         createdBy: admin.userId,
         createdAt: time3,
       });

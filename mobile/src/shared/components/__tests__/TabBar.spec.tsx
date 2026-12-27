@@ -23,18 +23,6 @@ describe('TabBar (Figma 10:151)', () => {
     expect(onSelect).toHaveBeenCalledWith('progress');
   });
 
-  it('Assistant set: Home · Join Requests · Payments', () => {
-    render(
-      <TabBar role="assistant" activeKey="payments" onSelect={jest.fn()} />,
-    );
-
-    expect(screen.getByText('طلبات الانضمام')).toBeTruthy();
-    expect(screen.getByText('المدفوعات')).toBeTruthy();
-    expect(
-      screen.getByTestId('tab-bar-payments').props.accessibilityState.selected,
-    ).toBe(true);
-  });
-
   it('preserves breathing room when the stack already handles the system inset', () => {
     render(<TabBar activeKey="home" onSelect={jest.fn()} bottomInset={0} />);
     expect(screen.getByTestId('tab-bar')).toHaveStyle({ paddingBottom: 10 });

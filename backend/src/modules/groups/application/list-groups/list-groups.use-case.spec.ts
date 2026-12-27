@@ -17,16 +17,11 @@ describe('ListGroupsUseCase', () => {
     name: 'حلقة الإمام قالون',
     gender: 'Male',
     recitation_day: 5,
-    enrollment_status: 'Open',
     lifecycle_state: 'Active',
     created_at: new Date('2026-08-20T10:00:00Z'),
     teacher: {
       id: '22222222-2222-2222-2222-222222222222',
       full_name: 'الشيخ محمد',
-    },
-    assistant: {
-      id: '33333333-3333-3333-3333-333333333333',
-      full_name: 'الأستاذ أحمد',
     },
   };
 
@@ -52,10 +47,10 @@ describe('ListGroupsUseCase', () => {
     groupRepository = module.get(GROUP_REPOSITORY);
   });
 
-  it('should return all groups with full DTO for Admin', async () => {
+  it('should return all groups with full DTO for Supervisor', async () => {
     groupRepository.findAllForList.mockResolvedValue([mockGroupRow]);
 
-    const result = await useCase.execute('admin-id', UserRole.Admin);
+    const result = await useCase.execute('admin-id', UserRole.Supervisor);
 
     expect(groupRepository.findAllForList).toHaveBeenCalledTimes(1);
     expect(result).toEqual({
@@ -65,15 +60,10 @@ describe('ListGroupsUseCase', () => {
           name: mockGroupRow.name,
           gender: mockGroupRow.gender,
           recitation_day: mockGroupRow.recitation_day,
-          enrollment_status: mockGroupRow.enrollment_status,
           lifecycle_state: mockGroupRow.lifecycle_state,
           teacher: {
             id: mockGroupRow.teacher.id,
             full_name: mockGroupRow.teacher.full_name,
-          },
-          assistant: {
-            id: mockGroupRow.assistant.id,
-            full_name: mockGroupRow.assistant.full_name,
           },
         },
       ],
@@ -95,30 +85,14 @@ describe('ListGroupsUseCase', () => {
           name: mockGroupRow.name,
           gender: mockGroupRow.gender,
           recitation_day: mockGroupRow.recitation_day,
-          enrollment_status: mockGroupRow.enrollment_status,
           lifecycle_state: mockGroupRow.lifecycle_state,
           teacher: {
             id: mockGroupRow.teacher.id,
             full_name: mockGroupRow.teacher.full_name,
           },
-          assistant: {
-            id: mockGroupRow.assistant.id,
-            full_name: mockGroupRow.assistant.full_name,
-          },
         },
       ],
     });
-  });
-
-  it('should return assigned groups with full DTO for Assistant', async () => {
-    groupRepository.findByStaffIdForList.mockResolvedValue([mockGroupRow]);
-
-    const result = await useCase.execute('assistant-id', UserRole.Assistant);
-
-    expect(groupRepository.findByStaffIdForList).toHaveBeenCalledWith(
-      'assistant-id',
-    );
-    expect(result.data).toHaveLength(1);
   });
 
   it('should return limited DTO for Student with active membership', async () => {
@@ -135,7 +109,6 @@ describe('ListGroupsUseCase', () => {
           id: mockGroupRow.id,
           name: mockGroupRow.name,
           recitation_day: mockGroupRow.recitation_day,
-          enrollment_status: mockGroupRow.enrollment_status,
         },
       ],
     });

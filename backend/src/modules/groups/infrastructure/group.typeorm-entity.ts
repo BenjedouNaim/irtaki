@@ -21,13 +21,6 @@ export class GroupTypeOrmEntity {
   recitationDay!: number;
 
   @Column({
-    name: 'enrollment_status',
-    type: 'varchar',
-    default: 'Open',
-  })
-  enrollmentStatus!: string;
-
-  @Column({
     name: 'lifecycle_state',
     type: 'varchar',
     default: 'Active',
@@ -39,9 +32,6 @@ export class GroupTypeOrmEntity {
 
   @Column({ name: 'teacher_id', type: 'uuid' })
   teacherId!: string;
-
-  @Column({ name: 'assistant_id', type: 'uuid' })
-  assistantId!: string;
 
   @Column({ name: 'created_by', type: 'uuid' })
   createdBy!: string;

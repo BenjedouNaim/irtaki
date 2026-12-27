@@ -1,4 +1,4 @@
-import { formatArabicDate } from '@/features/dailyReports/utils/arabicDate';
+import { formatArabicDate } from '@/shared/utils/arabicDate';
 import {
   REQUIRED_REPETITIONS,
   type SessionTiming,

@@ -30,25 +30,13 @@ export class MeController {
     private readonly updateProfileUseCase: UpdateProfileUseCase,
   ) {}
 
-  @Roles(
-    UserRole.Admin,
-    UserRole.Teacher,
-    UserRole.Assistant,
-    UserRole.Student,
-    UserRole.User,
-  )
+  @Roles(UserRole.Supervisor, UserRole.Teacher, UserRole.Student, UserRole.User)
   @Get()
   async getMe(@Req() req: AuthenticatedRequest): Promise<MeResponseDto> {
     return this.getMeUseCase.execute(req.user.id);
   }
 
-  @Roles(
-    UserRole.Admin,
-    UserRole.Teacher,
-    UserRole.Assistant,
-    UserRole.Student,
-    UserRole.User,
-  )
+  @Roles(UserRole.Supervisor, UserRole.Teacher, UserRole.Student, UserRole.User)
   @Patch()
   @HttpCode(HttpStatus.OK)
   async updateProfile(

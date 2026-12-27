@@ -19,36 +19,6 @@ export const NOTIFICATION_CATEGORY_COPY: Record<
   string,
   NotificationCategoryCopy
 > = {
-  'N-01': {
-    title: 'تذكير التقرير اليومي',
-    subtitle: 'إشعار مسائي إن لم تُرسل تقرير اليوم',
-  },
-  'N-02': {
-    title: 'التقرير الأسبوعي متاح',
-    subtitle: 'صباح يوم التسميع',
-  },
-  'N-03': {
-    title: 'قبول طلب الانضمام',
-    subtitle: 'دائمًا',
-  },
-  'N-04': {
-    title: 'رفض طلب الانضمام',
-    subtitle: 'دائمًا',
-  },
-  'N-05': {
-    title: 'طلب انضمام جديد',
-    subtitle: 'للمساعد — عند وصول طلب لمجموعتك',
-  },
-  'N-06': {
-    // Figma's subtitle reads "بثلاثة أيام"; BR-33 puts the cycle in
-    // `Due Soon` for its final TEN days, and the docs decide behaviour.
-    title: 'استحقاق الدفع',
-    subtitle: 'خلال آخر عشرة أيام من دورة الدفع',
-  },
-  'N-07': {
-    title: 'طالب معرّض للخطر',
-    subtitle: 'للمعلّم — عند دخول طالب قائمة الخطر',
-  },
   'N-08': {
     title: 'الإزالة من المجموعة',
     subtitle: 'دائمًا',

@@ -24,21 +24,15 @@ export const MUTATION_ROUTES: readonly string[] = [
   'POST /onboarding/memorization-preview',
   'PATCH /me/activities',
   'PATCH /me',
+  'PATCH /onboarding/:id/group',
   'PATCH /users/:id/role',
-  'POST /join-requests',
-  'POST /join-requests/:id/accept',
-  'POST /join-requests/:id/reject',
   'POST /groups',
   'PATCH /groups/:id',
   'PATCH /groups/:id/lifecycle',
   'PATCH /groups/:id/staff',
-  'PATCH /groups/:id/enrollment',
   'PUT /groups/:id/attendance',
   'POST /devices',
   'PATCH /me/notification-preferences',
-  'POST /memberships/:id/payments',
-  'POST /daily-reports',
-  'POST /weekly-reports/:id/confirm',
 ];
 
 const CONTROLLER_DECORATOR = /@Controller\(\s*(?:'([^']*)')?\s*\)/;

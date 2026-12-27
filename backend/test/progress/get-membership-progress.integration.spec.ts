@@ -28,7 +28,6 @@ interface TestActor {
 
 interface Fixture {
   teacher: TestActor;
-  assistant: TestActor;
   student: TestActor;
   groupId: string;
   membershipId: string;
@@ -110,7 +109,7 @@ describe('GET /memberships/{id}/progress (F-PRG-03 / API-042 Integration)', () =
       `DELETE FROM groups
        WHERE name LIKE $1
           OR teacher_id IN (SELECT id FROM users WHERE email LIKE $2)
-          OR assistant_id IN (SELECT id FROM users WHERE email LIKE $2)
+
           OR created_by IN (SELECT id FROM users WHERE email LIKE $2)`,
       [`${testGroupPrefix}%`, `%${testEmailDomain}`],
     );
@@ -126,12 +125,12 @@ describe('GET /memberships/{id}/progress (F-PRG-03 / API-042 Integration)', () =
   async function registerAndLogin(role: UserRole): Promise<TestActor> {
     const email = `${role.toLowerCase()}-${uuidv7()}${testEmailDomain}`;
 
-    // Reuse the single Admin row via the password-reset trick (house pattern,
-    // DB-UQ-08: exactly one Admin system-wide).
-    if (role === UserRole.Admin) {
+    // Reuse the single Supervisor row via the password-reset trick (house pattern,
+    // DB-UQ-08: exactly one Supervisor system-wide).
+    if (role === UserRole.Supervisor) {
       const existingAdmins: Array<{ id: string; email: string }> =
         await dataSource.query(
-          "SELECT id, email FROM users WHERE role = 'Admin' LIMIT 1",
+          "SELECT id, email FROM users WHERE role = 'Supervisor' AND supervisor_scope = 'Both' LIMIT 1",
         );
 
       if (existingAdmins.length > 0) {
@@ -200,22 +199,16 @@ describe('GET /memberships/{id}/progress (F-PRG-03 / API-042 Integration)', () =
     coverageDeleted?: boolean;
   }): Promise<Fixture> {
     const teacher = await registerAndLogin(UserRole.Teacher);
-    const assistant = await registerAndLogin(UserRole.Assistant);
     const student = await registerAndLogin(UserRole.Student);
 
     const groupId = uuidv7();
     await dataSource.query(
       `INSERT INTO groups (
          id, name, gender, recitation_day, enrollment_status,
-         lifecycle_state, teacher_id, assistant_id, created_by,
+         lifecycle_state, teacher_id,  created_by,
          created_at, updated_at
-       ) VALUES ($1, $2, 'Male', 4, 'Closed', 'Active', $3, $4, $3, now(), now())`,
-      [
-        groupId,
-        `${testGroupPrefix} ${uuidv7()}`,
-        teacher.userId,
-        assistant.userId,
-      ],
+       ) VALUES ($1, $2, 'Male', 4, 'Closed', 'Active', $3, $3, now(), now())`,
+      [groupId, `${testGroupPrefix} ${uuidv7()}`, teacher.userId],
     );
 
     const state = options?.state ?? 'Active';
@@ -243,7 +236,7 @@ describe('GET /memberships/{id}/progress (F-PRG-03 / API-042 Integration)', () =
       deleted: options?.coverageDeleted ?? false,
     });
 
-    return { teacher, assistant, student, groupId, membershipId };
+    return { teacher, student, groupId, membershipId };
   }
 
   function expectedPayload(): Record<string, unknown> {
@@ -278,9 +271,9 @@ describe('GET /memberships/{id}/progress (F-PRG-03 / API-042 Integration)', () =
       expect(JSON.stringify(response.body)).not.toContain('intervals');
     });
 
-    it('returns the student coverage for the Admin (all groups)', async () => {
+    it('returns the student coverage for the Supervisor (all groups)', async () => {
       const fx = await seedFixture();
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
 
       const response = await request(app.getHttpServer())
         .get(`/api/v1/memberships/${fx.membershipId}/progress`)
@@ -328,9 +321,9 @@ describe('GET /memberships/{id}/progress (F-PRG-03 / API-042 Integration)', () =
     });
   });
 
-  describe('Admin requests (DEC-C07 scope bypass with 404 for missing/malformed resources)', () => {
+  describe('Supervisor requests (DEC-C07 scope bypass with 404 for missing/malformed resources)', () => {
     it('returns 404 NOT_FOUND for a non-existent membership (APIS §6.1 / §9.6)', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
 
       const response = await request(app.getHttpServer())
         .get(`/api/v1/memberships/${uuidv7()}/progress`)
@@ -342,7 +335,7 @@ describe('GET /memberships/{id}/progress (F-PRG-03 / API-042 Integration)', () =
     });
 
     it('returns 404 NOT_FOUND for a malformed id (APIS §9.6)', async () => {
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
 
       const response = await request(app.getHttpServer())
         .get('/api/v1/memberships/not-a-uuid/progress')
@@ -357,7 +350,7 @@ describe('GET /memberships/{id}/progress (F-PRG-03 / API-042 Integration)', () =
         state: 'Terminated',
         coverageDeleted: true,
       });
-      const admin = await registerAndLogin(UserRole.Admin);
+      const admin = await registerAndLogin(UserRole.Supervisor);
 
       const response = await request(app.getHttpServer())
         .get(`/api/v1/memberships/${fx.membershipId}/progress`)
@@ -383,17 +376,6 @@ describe('GET /memberships/{id}/progress (F-PRG-03 / API-042 Integration)', () =
   });
 
   describe('role denial (RolesGuard, DEC-B09)', () => {
-    it('returns 403 for the Assistant of the very same group', async () => {
-      const fx = await seedFixture();
-
-      const response = await request(app.getHttpServer())
-        .get(`/api/v1/memberships/${fx.membershipId}/progress`)
-        .set('Authorization', `Bearer ${fx.assistant.accessToken}`)
-        .expect(HttpStatus.FORBIDDEN);
-
-      expect(response.body.error).toBe('SCOPE_DENIED');
-    });
-
     it('returns 403 for the Student on their own membership (API-042 is staff-only)', async () => {
       const fx = await seedFixture();
 

@@ -85,11 +85,11 @@ describe('useUsersDirectory (F-ADM-02 / API-053)', () => {
   it('sends the chosen role as the APIS §9.3 filter', async () => {
     jest.spyOn(usersApi, 'listUsers').mockResolvedValue(page2);
 
-    const { result, queryClient } = renderDirectory('Assistant');
+    const { result, queryClient } = renderDirectory('Supervisor');
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(usersApi.listUsers).toHaveBeenCalledWith({
-      role: 'Assistant',
+      role: 'Supervisor',
       limit: 20,
     });
 

@@ -36,8 +36,6 @@ describe('GetRosterUseCase', () => {
       create: jest.fn(),
       findActiveByUserId: jest.fn(),
       findRosterByGroupId: jest.fn(),
-      findByIdForRecovery: jest.fn(),
-      countByState: jest.fn(),
       findStateAndUserById: jest.fn(),
       terminateConditionally: jest.fn(),
       softDeleteMembershipRecords: jest.fn(),
@@ -46,7 +44,7 @@ describe('GetRosterUseCase', () => {
     useCase = new GetRosterUseCase(groupRepository, membershipRepository);
   });
 
-  describe('Admin', () => {
+  describe('Supervisor', () => {
     beforeEach(() => {
       groupRepository.findByIdForDetail.mockResolvedValue(assignedGroupRow);
     });
@@ -65,7 +63,7 @@ describe('GetRosterUseCase', () => {
       ]);
 
       await expect(
-        useCase.execute('admin-1', UserRole.Admin, groupId),
+        useCase.execute('admin-1', UserRole.Supervisor, groupId),
       ).resolves.toEqual({
         data: [
           {
@@ -93,7 +91,12 @@ describe('GetRosterUseCase', () => {
     it('passes as_of through to the repository', async () => {
       membershipRepository.findRosterByGroupId.mockResolvedValue([]);
 
-      await useCase.execute('admin-1', UserRole.Admin, groupId, '2026-01-15');
+      await useCase.execute(
+        'admin-1',
+        UserRole.Supervisor,
+        groupId,
+        '2026-01-15',
+      );
 
       expect(membershipRepository.findRosterByGroupId).toHaveBeenCalledWith(
         groupId,
@@ -105,7 +108,7 @@ describe('GetRosterUseCase', () => {
       membershipRepository.findRosterByGroupId.mockResolvedValue([]);
 
       await expect(
-        useCase.execute('admin-1', UserRole.Admin, groupId),
+        useCase.execute('admin-1', UserRole.Supervisor, groupId),
       ).resolves.toEqual({ data: [] });
     });
 
@@ -113,7 +116,7 @@ describe('GetRosterUseCase', () => {
       groupRepository.findByIdForDetail.mockResolvedValue(null);
 
       await expect(
-        useCase.execute('admin-1', UserRole.Admin, groupId),
+        useCase.execute('admin-1', UserRole.Supervisor, groupId),
       ).rejects.toThrow(ForbiddenException);
 
       expect(membershipRepository.findRosterByGroupId).not.toHaveBeenCalled();
@@ -158,50 +161,6 @@ describe('GetRosterUseCase', () => {
 
       await expect(
         useCase.execute('teacher-1', UserRole.Teacher, groupId),
-      ).rejects.toThrow(ForbiddenException);
-
-      expect(membershipRepository.findRosterByGroupId).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Assistant scope', () => {
-    it('proceeds when the group is assigned to the Assistant and returns the roster', async () => {
-      groupRepository.findByStaffIdForList.mockResolvedValue([
-        assignedGroupRow,
-      ]);
-      membershipRepository.findRosterByGroupId.mockResolvedValue([
-        activeRosterRow,
-      ]);
-
-      await expect(
-        useCase.execute('assistant-1', UserRole.Assistant, groupId),
-      ).resolves.toEqual({
-        data: [
-          {
-            id: 'membership-1',
-            user: { id: 'student-1', full_name: 'الطالب أحمد', gender: 'Male' },
-            started_at: '2026-01-01',
-            state: 'Active',
-          },
-        ],
-      });
-
-      expect(groupRepository.findByStaffIdForList).toHaveBeenCalledWith(
-        'assistant-1',
-      );
-      expect(membershipRepository.findRosterByGroupId).toHaveBeenCalledWith(
-        groupId,
-        { asOf: undefined },
-      );
-    });
-
-    it('throws ForbiddenException without touching the roster when the group is not assigned to the Assistant', async () => {
-      groupRepository.findByStaffIdForList.mockResolvedValue([
-        { id: 'other-group' } as GroupListRow,
-      ]);
-
-      await expect(
-        useCase.execute('assistant-1', UserRole.Assistant, groupId),
       ).rejects.toThrow(ForbiddenException);
 
       expect(membershipRepository.findRosterByGroupId).not.toHaveBeenCalled();

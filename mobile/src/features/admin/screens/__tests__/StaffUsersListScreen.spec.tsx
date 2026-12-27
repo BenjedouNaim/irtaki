@@ -41,7 +41,7 @@ function renderScreen() {
   queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Infinity },
-      mutations: { retry: false },
+      mutations: { retry: false, gcTime: Infinity },
     },
   });
   return render(
@@ -65,13 +65,16 @@ describe('StaffUsersListScreen (SCR-32, F-ADM-02, Figma 42:395)', () => {
     renderScreen();
 
     expect(screen.getByTestId('staff-users-top-bar-title').props.children).toBe(
-      'الطاقم والمستخدمون',
+      'المستخدمون',
     );
     expect(
       screen.getByTestId('users-filter-all').props.accessibilityState.selected,
     ).toBe(true);
     expect(await screen.findByTestId('user-row-u3')).toBeTruthy();
-    expect(usersApi.listUsers).toHaveBeenCalledWith({ limit: 20 });
+    expect(usersApi.listUsers).toHaveBeenCalledWith({
+      view: 'assigned',
+      limit: 20,
+    });
   });
 
   it('shows a layout-matched skeleton before the first page arrives (UF §22)', async () => {
@@ -90,16 +93,36 @@ describe('StaffUsersListScreen (SCR-32, F-ADM-02, Figma 42:395)', () => {
     expect(await screen.findByTestId('user-row-u3')).toBeTruthy();
   });
 
-  it('enables the promote action on the role=User row only (BR-R03)', async () => {
-    jest.spyOn(usersApi, 'listUsers').mockResolvedValue(firstPage);
-    renderScreen();
-
-    await screen.findByTestId('user-row-u2');
-    expect(screen.getByTestId('promote-user-u2-button')).toBeTruthy();
-    expect(screen.queryByTestId('promote-user-u3-button')).toBeNull();
-    expect(screen.getByTestId('user-row-u3-badge')).toBeTruthy();
+  it('shows completed registration details in the requests tab', async () => {
+    jest
+      .spyOn(usersApi, 'listUsers')
+      .mockResolvedValue({ ...firstPage, data: [user('u2', 'User')] });
+    jest.spyOn(usersApi, 'reviewRegistration').mockResolvedValue({
+      existing_student: false,
+      phone_number: '+21621111111',
+      birth_date: '2000-01-01',
+      occupation: 'طالب',
+      country_code: 'TN',
+      city: 'تونس',
+      old_coverage: [],
+      program_coverage: [],
+      memorization_direction: 'forward',
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { gcTime: Infinity } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffUsersListScreen requests />
+      </QueryClientProvider>,
+    );
+    fireEvent.press(await screen.findByTestId('user-row-u2'));
+    expect(await screen.findByText('+21621111111')).toBeTruthy();
+    expect(usersApi.listUsers).toHaveBeenCalledWith(
+      expect.objectContaining({ view: 'requests', role: 'User' }),
+    );
+    client.clear();
   });
-
   it('re-reads the directory with the APIS §9.3 role filter when a chip is tapped', async () => {
     jest.spyOn(usersApi, 'listUsers').mockResolvedValue(firstPage);
     renderScreen();
@@ -111,6 +134,7 @@ describe('StaffUsersListScreen (SCR-32, F-ADM-02, Figma 42:395)', () => {
     await waitFor(() =>
       expect(usersApi.listUsers).toHaveBeenLastCalledWith({
         role: 'Teacher',
+        view: 'assigned',
         limit: 20,
       }),
     );
@@ -132,6 +156,7 @@ describe('StaffUsersListScreen (SCR-32, F-ADM-02, Figma 42:395)', () => {
 
     expect(await screen.findByTestId('user-row-u1')).toBeTruthy();
     expect(usersApi.listUsers).toHaveBeenLastCalledWith({
+      view: 'assigned',
       limit: 20,
       cursor: 'cursor-2',
     });
@@ -147,7 +172,7 @@ describe('StaffUsersListScreen (SCR-32, F-ADM-02, Figma 42:395)', () => {
 
     expect(screen.getByText('لا مستخدمين بعد')).toBeTruthy();
 
-    fireEvent.press(screen.getByTestId('users-filter-Assistant'));
+    fireEvent.press(screen.getByTestId('users-filter-Supervisor'));
     expect(await screen.findByText('لا مستخدمين بهذا الدور بعد')).toBeTruthy();
   });
 

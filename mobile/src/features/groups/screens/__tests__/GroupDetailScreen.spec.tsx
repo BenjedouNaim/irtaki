@@ -35,21 +35,17 @@ describe('GroupDetailScreen (SCR-29, Figma 41:207 / 52:797)', () => {
     name: 'حلقة الإمام قالون النموذجية',
     gender: 'Male',
     recitation_day: 5, // الجمعة
-    enrollment_status: 'Open',
+
     lifecycle_state: 'Active',
     teacher: {
       id: 'teacher-1',
       full_name: 'الشيخ محمد المنصوري',
     },
-    assistant: {
-      id: 'assistant-1',
-      full_name: 'الأستاذ أحمد التونسي',
-    },
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
-    useAuthStore.setState({ role: 'Admin' });
+    useAuthStore.setState({ role: 'Supervisor' });
     jest
       .spyOn(usersApi, 'listUsersByRole')
       .mockResolvedValue({ data: [], pagination: NO_MORE });
@@ -79,18 +75,13 @@ describe('GroupDetailScreen (SCR-29, Figma 41:207 / 52:797)', () => {
     expect(getByTestId('group-detail-meta').props.children).toBe(
       'الجمعة · ذكور',
     );
-    expect(getByTestId('group-detail-enrollment-badge')).toHaveTextContent(
-      'التسجيل مفتوح',
-    );
     expect(getByTestId('group-detail-lifecycle-badge')).toHaveTextContent(
       'نشطة',
     );
-    expect(getByTestId('staff-current-teacher')).toHaveTextContent(
+    expect(getByTestId('staff-reassign-open-button-title')).toHaveTextContent(
       'الشيخ محمد المنصوري',
     );
-    expect(getByTestId('staff-current-assistant')).toHaveTextContent(
-      'الأستاذ أحمد التونسي',
-    );
+
     expect(getByTestId('group-detail-roster-button')).toHaveTextContent(
       'قائمة الطلاب',
     );
@@ -321,7 +312,7 @@ describe('GroupDetailScreen (SCR-29, Figma 41:207 / 52:797)', () => {
 
   describe('Staff Reassignment Panel (F-GRP-07)', () => {
     it('renders StaffReassignmentPanel when user role is Admin', async () => {
-      useAuthStore.setState({ role: 'Admin' });
+      useAuthStore.setState({ role: 'Supervisor' });
 
       jest.spyOn(groupsApi, 'getGroupDetail').mockResolvedValueOnce({
         data: mockGroupDetail,
@@ -353,7 +344,7 @@ describe('GroupDetailScreen (SCR-29, Figma 41:207 / 52:797)', () => {
 
   describe('Group Lifecycle Panel (F-GRP-08)', () => {
     it('renders GroupLifecyclePanel when user role is Admin', async () => {
-      useAuthStore.setState({ role: 'Admin' });
+      useAuthStore.setState({ role: 'Supervisor' });
 
       jest.spyOn(groupsApi, 'getGroupDetail').mockResolvedValueOnce({
         data: mockGroupDetail,
@@ -379,13 +370,13 @@ describe('GroupDetailScreen (SCR-29, Figma 41:207 / 52:797)', () => {
 
       await findByTestId('group-detail-meta');
       expect(queryByTestId('group-lifecycle-panel')).toBeNull();
-      expect(queryByTestId('enrollment-toggle')).toBeTruthy();
+      expect(queryByTestId('enrollment-toggle')).toBeNull();
     });
   });
 
   describe('Delete Group Panel (F-GRP-09)', () => {
     it('renders DeleteGroupPanel when user role is Admin', async () => {
-      useAuthStore.setState({ role: 'Admin' });
+      useAuthStore.setState({ role: 'Supervisor' });
 
       jest.spyOn(groupsApi, 'getGroupDetail').mockResolvedValueOnce({
         data: mockGroupDetail,
@@ -431,7 +422,7 @@ describe('GroupDetailScreen (SCR-29, Figma 41:207 / 52:797)', () => {
 
   describe('Group Roster Link (F-MEM-02)', () => {
     it('renders the roster row when user role is Admin', async () => {
-      useAuthStore.setState({ role: 'Admin' });
+      useAuthStore.setState({ role: 'Supervisor' });
 
       jest.spyOn(groupsApi, 'getGroupDetail').mockResolvedValueOnce({
         data: mockGroupDetail,
@@ -445,7 +436,7 @@ describe('GroupDetailScreen (SCR-29, Figma 41:207 / 52:797)', () => {
     });
 
     it('navigates to the group roster screen with the group id and name when pressed', async () => {
-      useAuthStore.setState({ role: 'Admin' });
+      useAuthStore.setState({ role: 'Supervisor' });
 
       jest.spyOn(groupsApi, 'getGroupDetail').mockResolvedValueOnce({
         data: mockGroupDetail,
