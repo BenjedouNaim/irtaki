@@ -29,6 +29,7 @@ export interface MemorizationPortion extends MemorizationRange {
   completed: boolean;
 }
 export interface EditableCoverage {
+  date?: string;
   old: { start_ordinal: number; end_ordinal: number }[];
   program: EditableCoverage['old'];
   revision: string;
@@ -92,14 +93,14 @@ export interface StudentActivityWeek extends ActivityWeek {
 }
 export interface ActivityChange {
   date: string;
-  activity: ActivityKind | SessionKind | 'tafsir';
+  activity: ActivityKind | SessionKind | 'tafsir' | 'advance';
   timing?: SessionTiming;
   repetitions?: number;
   completed?: boolean;
   end_ayah?: number;
 }
-export const getStudentActivities = () =>
-  apiClient.get<StudentActivities>('/me/activities');
+export const getStudentActivities = (date?: string) =>
+  apiClient.get<StudentActivities>('/me/activities', { params: { date } });
 export const getStudentActivityWeek = (offset: number) =>
   apiClient.get<StudentActivityWeek>('/me/activities/history', {
     params: { week_offset: offset },

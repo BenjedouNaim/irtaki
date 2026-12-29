@@ -62,6 +62,7 @@ export const STUDENT_ACTIVITY_KINDS = [
   'tafsir',
   'recent',
   'rotating',
+  'advance',
 ] as const;
 
 export interface ActivityChange {
@@ -469,6 +470,25 @@ export function selectActivityWeek(
   };
 }
 
+// A timezone change can move the local calendar back across midnight.
+function ensureDayOpen(context: StudentActivityContext, day: string) {
+  if (context.advanced_through && day <= context.advanced_through)
+    invalid('تمّ الانتقال إلى الورد التالي');
+}
+
+function previousDayAvailable(
+  context: StudentActivityContext,
+  calendarDate: string,
+) {
+  const yesterday = addDays(calendarDate, -1);
+  // The client owns the deadline. Never replan yesterday under already recorded work today.
+  return (
+    yesterday >= context.started_at &&
+    (!context.advanced_through || yesterday > context.advanced_through) &&
+    !context.activities.some((a) => a.day === calendarDate) &&
+    !context.corrections?.some((c) => c.date === calendarDate)
+  );
+}
 @Injectable()
 export class StudentActivitiesUseCase {
   constructor(
@@ -479,7 +499,12 @@ export class StudentActivitiesUseCase {
   ) {}
   async correct(
     userId: string,
-    change: { old: Selection[]; program: Selection[]; revision: string },
+    change: {
+      old: Selection[];
+      program: Selection[];
+      revision: string;
+      date?: string;
+    },
     now = new Date(),
   ) {
     const coverage = validatedCoverage(change.old, change.program);
@@ -489,7 +514,15 @@ export class StudentActivitiesUseCase {
       this.surahs.findAll(),
     ]);
     return this.repository.transaction(userId, async (context, manager) => {
-      const today = localDateInTimezone(now, context.timezone);
+      const calendarDate = localDateInTimezone(now, context.timezone);
+      const today = change.date ?? calendarDate;
+      ensureDayOpen(context, today);
+      if (
+        today !== calendarDate &&
+        (today !== addDays(calendarDate, -1) ||
+          !previousDayAvailable(context, calendarDate))
+      )
+        invalid('لا يمكن تعديل هذا الورد');
       if (
         change.revision !== editableCoverage(context, today).revision ||
         (context.corrections?.at(-1)?.date ?? '') > today
@@ -579,18 +612,56 @@ export class StudentActivitiesUseCase {
       };
     });
   }
-  async execute(userId: string, change?: ActivityChange, now = new Date()) {
+  async execute(
+    userId: string,
+    change?: ActivityChange,
+    now = new Date(),
+    requestedDate?: string,
+  ) {
     const [surahs, hizbs] = await Promise.all([
       this.surahs.findAll(),
       this.hizbs.findAll(),
     ]);
     return this.repository.transaction(userId, async (context, manager) => {
-      const today = localDateInTimezone(now, context.timezone);
-      if (change && change.date !== today)
-        invalid('يمكن تعديل أنشطة اليوم فقط');
+      const calendarDate = localDateInTimezone(now, context.timezone);
+      const yesterday = addDays(calendarDate, -1);
+      const previousAvailable = previousDayAvailable(context, calendarDate);
+      const target = change?.date ?? requestedDate;
+      if (
+        change &&
+        target !== calendarDate &&
+        !(target === yesterday && previousAvailable)
+      )
+        invalid('لا يمكن تعديل هذا الورد');
+      let today =
+        target === yesterday && previousAvailable ? yesterday : calendarDate;
+      if (change) ensureDayOpen(context, today);
+      if (change?.activity === 'advance') {
+        if (
+          today !== yesterday ||
+          change.completed !== undefined ||
+          change.timing !== undefined ||
+          change.end_ayah !== undefined ||
+          change.repetitions !== undefined
+        )
+          invalid('لا يمكن الانتقال إلى الورد التالي');
+        const previous = planForDate(context, yesterday, surahs, hizbs);
+        if (
+          (previous.memo && !previous.row.memo_done) ||
+          (previous.plan.recent.length && !previous.row.recent_done) ||
+          (previous.plan.rotating.length && !previous.row.rotating_done)
+        )
+          invalid('أتمّ المهام المطلوبة قبل الانتقال');
+        await this.repository.advance(
+          manager,
+          context.membership_id,
+          yesterday,
+        );
+        today = calendarDate;
+      }
       let calculated = planForDate(context, today, surahs, hizbs);
       const { plan, memo, row, assignedEnd } = calculated;
-      if (change) {
+      if (change && change.activity !== 'advance') {
         const previousCredit = row.memo_done;
         const previousEnd = row.memo_end;
         if (

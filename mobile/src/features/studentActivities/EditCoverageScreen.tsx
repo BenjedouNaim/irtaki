@@ -20,10 +20,11 @@ import { typography } from '@/shared/theme/typography';
 import { MemorizationSelection } from '@/features/onboarding/components/MemorizationSelection';
 import { useSessionDraft } from './session-draft';
 import { studentHistoryKey } from './use-student-history';
+import { deadline } from './activity-deadline';
 import { useStudentActivities } from './useStudentActivities';
 
 export function EditCoverageScreen() {
-  const { query } = useStudentActivities();
+  const { query, date, now } = useStudentActivities();
   const surahs = useQuery({
     queryKey: ['quran', 'surahs'],
     queryFn: listSurahs,
@@ -34,6 +35,14 @@ export function EditCoverageScreen() {
     queryFn: listHizbBoundaries,
     staleTime: Infinity,
   });
+  if (query.data && now >= deadline(query.data.date, query.data.timezone)) {
+    return (
+      <View className="flex-1 bg-canvas dark:bg-canvas-dark">
+        <TopBar title="تعديل المحفوظ" />
+        <Banner tone="error" message="أتمّ الجلسة الحالية قبل تعديل المحفوظ." />
+      </View>
+    );
+  }
   const data = query.data?.coverage;
   if (
     query.data &&
@@ -43,6 +52,8 @@ export function EditCoverageScreen() {
   )
     return (
       <Editor
+        key={query.data.date}
+        requestedDay={date}
         today={query.data}
         initial={data}
         surahs={surahs.data}
@@ -70,11 +81,13 @@ export function EditCoverageScreen() {
 }
 
 function Editor({
+  requestedDay,
   today,
   initial,
   surahs,
   hizbs,
 }: {
+  requestedDay: string;
   today: StudentActivities;
   initial: EditableCoverage;
   surahs: Awaited<ReturnType<typeof listSurahs>>;
@@ -97,7 +110,7 @@ function Editor({
   const save = useMutation({
     mutationFn: correctCoverage,
     onSuccess: async () => {
-      const key = ['student-activities', id];
+      const key = ['student-activities', id, requestedDay];
       await Promise.all([
         client.invalidateQueries({ queryKey: key }),
         client.invalidateQueries({ queryKey: studentHistoryKey(id) }),
@@ -192,7 +205,7 @@ function Editor({
         confirmLabel="حفظ التعديلات"
         cancelLabel="رجوع"
         loading={save.isPending}
-        onConfirm={() => save.mutate(draft)}
+        onConfirm={() => save.mutate({ ...draft, date: today.date })}
         onCancel={() => {
           if (!save.isPending) setConfirm(false);
         }}

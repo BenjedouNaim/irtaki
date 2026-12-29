@@ -4,7 +4,7 @@ import {
   matchesSession,
   useSessionDraft,
 } from '../session-draft';
-import { manualTiming } from '../session-time';
+import { manualTiming, validateManualTiming } from '../session-time';
 
 jest.mock('../session-draft-storage', () => ({
   readSessionDraft: () => null,
@@ -80,4 +80,23 @@ it('converts manually entered local times to instants and rejects a reversed ran
   expect(
     manualTiming(key.date, '13:00', '13:02', 'Africa/Tunis', now),
   ).toBeNull();
+});
+
+it('distinguishes future end times from reversed times in Tunis local time', () => {
+  const validate = (end: string) =>
+    validateManualTiming(
+      '2026-12-31',
+      '05:36',
+      end,
+      'Africa/Tunis',
+      Date.parse('2026-12-31T05:38:00Z'),
+    );
+  expect(validate('07:36')).toEqual({
+    timing: null,
+    message: 'لا يمكن أن يكون وقت الانتهاء في المستقبل.',
+  });
+  expect(validate('05:30').message).toBe(
+    'يجب أن يكون وقت الانتهاء بعد وقت البدء.',
+  );
+  expect(validate('06:38').message).toBeNull();
 });

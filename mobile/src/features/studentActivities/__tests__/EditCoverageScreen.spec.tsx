@@ -19,8 +19,11 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('../useStudentActivities', () => ({
   useStudentActivities: () => ({
+    now: Date.parse('2026-12-29T12:00:00Z'),
     query: {
       data: {
+        date: '2026-12-29',
+        timezone: 'Africa/Tunis',
         coverage: {
           old: [],
           program: [{ start_ordinal: 3, end_ordinal: 3 }],
@@ -78,6 +81,7 @@ it('preloads existing coverage, excludes overlaps and saves both stages only aft
   await waitFor(() => expect(router.back).toHaveBeenCalled());
   expect(jest.mocked(correctCoverage).mock.calls[0][0]).toEqual({
     revision: 'r',
+    date: '2026-12-29',
     old: [{ start_ordinal: 1, end_ordinal: 1 }],
     program: [{ start_ordinal: 2, end_ordinal: 3 }],
   });

@@ -47,7 +47,7 @@ export function durationText(seconds: number) {
   return remainder ? `${minuteText} و${remainder} ثانية` : minuteText;
 }
 
-function clockInstant(date: string, time: string, timeZone: string) {
+export function clockInstant(date: string, time: string, timeZone: string) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
   const target = Date.parse(`${date}T${time}:00Z`);
   let instant = target;
@@ -62,19 +62,38 @@ function clockInstant(date: string, time: string, timeZone: string) {
   return null;
 }
 
-export function manualTiming(
+export function validateManualTiming(
   date: string,
   startTime: string,
   endTime: string,
   timeZone: string,
   now: number,
-): SessionTiming | null {
-  const start = clockInstant(date, startTime, timeZone);
-  const end = clockInstant(date, endTime, timeZone);
-  if (start === null || end === null || end <= start || end > now) return null;
+): { timing: SessionTiming | null; message: string | null } {
+  const localDay = sessionDate(now, timeZone);
+  const endDate =
+    localDay > date && endTime <= clockText(now, timeZone) ? localDay : date;
+  const startDate = endDate > date && startTime <= endTime ? endDate : date;
+  const start = clockInstant(startDate, startTime, timeZone);
+  const end = clockInstant(endDate, endTime, timeZone);
+  if (end !== null && end > now)
+    return {
+      timing: null,
+      message: 'لا يمكن أن يكون وقت الانتهاء في المستقبل.',
+    };
+  if (start === null || end === null)
+    return { timing: null, message: 'اختر وقتًا صالحًا في منطقتك الزمنية.' };
+  if (end <= start)
+    return { timing: null, message: 'يجب أن يكون وقت الانتهاء بعد وقت البدء.' };
   return {
-    started_at: new Date(start).toISOString(),
-    ended_at: new Date(end).toISOString(),
-    duration_seconds: (end - start) / 1000,
+    message: null,
+    timing: {
+      started_at: new Date(start).toISOString(),
+      ended_at: new Date(end).toISOString(),
+      duration_seconds: (end - start) / 1000,
+    },
   };
+}
+
+export function manualTiming(...args: Parameters<typeof validateManualTiming>) {
+  return validateManualTiming(...args).timing;
 }

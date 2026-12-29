@@ -27,6 +27,7 @@ export interface ActivityRow {
 export interface StudentActivityContext {
   membership_id: string;
   started_at: string;
+  advanced_through?: string | null;
   timezone: string;
   recitation_day: number;
   memorization_direction: MemorizationDirection;
@@ -88,7 +89,7 @@ export class StudentActivitiesRepository {
         }
       >
     >(
-      `SELECT m.id AS membership_id,m.started_at::text,u.timezone,g.recitation_day,g.lifecycle_state,
+      `SELECT m.id AS membership_id,m.started_at::text,m.advanced_through::text,u.timezone,g.recitation_day,g.lifecycle_state,
          o.memorization_direction,o.old_coverage::text,o.program_coverage::text
          FROM memberships m JOIN users u ON u.id=m.user_id JOIN groups g ON g.id=m.group_id
          JOIN onboarding_registrations o ON o.membership_id=m.id
@@ -122,6 +123,12 @@ export class StudentActivitiesRepository {
       baseline: parseRanges(row.program_coverage),
       activities,
     };
+  }
+  async advance(manager: EntityManager, id: string, day: string) {
+    await manager.query(
+      'UPDATE memberships SET advanced_through=$2 WHERE id=$1',
+      [id, day],
+    );
   }
   async attendance(
     manager: EntityManager,

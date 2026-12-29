@@ -1183,4 +1183,84 @@ describe('Onboarding — roster claim and registration', () => {
     expect(next.recent.ranges.length).toBeGreaterThan(0);
     expect(next.coverage.program).toEqual(refreshed.coverage.program);
   });
+  it('keeps the previous local day editable across midnight and persists a confirmed advance', async () => {
+    const phone = '+21620123985';
+    await link(phone);
+    const student = await signIn();
+    await post(student.access_token, { ...base, phone_number: phone }).expect(
+      200,
+    );
+    const service = app.get(StudentActivitiesUseCase);
+    const original = await service.execute(student.id);
+    const date = original.date;
+    const next = addDays(date, 1);
+    const morning = new Date(next + 'T08:15:00+01:00');
+    const get = () => service.execute(student.id, undefined, morning, date);
+    expect((await get()).date).toBe(date);
+    const advance = () =>
+      service.execute(student.id, { date, activity: 'advance' }, morning);
+    await expect(advance()).rejects.toMatchObject({ status: 422 });
+    for (const offset of [-1, 2])
+      await expect(
+        service.execute(
+          student.id,
+          { date: addDays(date, offset), activity: 'recent', completed: true },
+          morning,
+        ),
+      ).rejects.toMatchObject({ status: 422 });
+    await service.execute(
+      student.id,
+      {
+        date,
+        activity: 'memorization',
+        timing: {
+          started_at: date + 'T23:50:00+01:00',
+          ended_at: next + 'T00:10:00+01:00',
+          duration_seconds: 1200,
+        },
+      },
+      morning,
+    );
+    await service.execute(
+      student.id,
+      {
+        date,
+        activity: 'repetition',
+        repetitions: 50,
+        timing: {
+          started_at: next + 'T07:50:00+01:00',
+          ended_at: next + 'T08:10:00+01:00',
+          duration_seconds: 1200,
+        },
+      },
+      morning,
+    );
+    expect((await get()).memorization?.completed).toBe(true);
+    for (const completed of [true, false, true]) {
+      const result = await service.execute(
+        student.id,
+        { date, activity: 'recent', completed },
+        morning,
+      );
+      expect(result.recent.completed).toBe(completed);
+    }
+    expect((await get()).memorization?.tafsir.completed).toBe(false);
+    expect((await advance()).date).toBe(next);
+    expect((await get()).date).toBe(next);
+    await expect(
+      service.execute(
+        student.id,
+        { date, activity: 'recent', completed: false },
+        morning,
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+    // Even if a timezone change makes the closed date today's local date again.
+    await expect(
+      service.execute(
+        student.id,
+        { date, activity: 'recent', completed: false },
+        new Date(date + 'T22:00:00+01:00'),
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+  });
 });

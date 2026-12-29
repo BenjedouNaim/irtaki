@@ -38,6 +38,9 @@ class IntervalDto {
   @IsInt() end_ordinal!: number;
 }
 class CorrectionDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date?: string;
   @IsString() @MaxLength(160) revision!: string;
   @IsArray()
   @ArrayMaxSize(3107)
@@ -90,8 +93,8 @@ interface AuthRequest extends Request {
 @Roles(UserRole.Student)
 export class StudentActivitiesController {
   constructor(private readonly activities: StudentActivitiesUseCase) {}
-  @Get() get(@Req() req: AuthRequest) {
-    return this.activities.execute(req.user.id);
+  @Get() get(@Req() req: AuthRequest, @Query('date') date?: string) {
+    return this.activities.execute(req.user.id, undefined, new Date(), date);
   }
   @Get('history') history(
     @Req() req: AuthRequest,
