@@ -1,3 +1,5 @@
+import { router } from 'expo-router';
+import { Button } from '@/shared/components/Button';
 import React from 'react';
 import { Text, View } from 'react-native';
 import { Banner } from '@/shared/components/Banner';
@@ -19,7 +21,18 @@ export function StudentProgress() {
         onRetry={() => void query.refetch()}
       />
     );
-  return <MemorizationProgressGrid progress={query.data.progress} />;
+  return (
+    <View className="gap-3">
+      {query.data.coverage && (
+        <Button
+          label="تعديل المحفوظ"
+          variant="outline"
+          onPress={() => router.push('/(app)/student/edit-coverage')}
+        />
+      )}
+      <MemorizationProgressGrid progress={query.data.progress} />
+    </View>
+  );
 }
 
 export function MemorizationProgressGrid({

@@ -1,3 +1,8 @@
+import {
+  correctionsSql,
+  parseCorrections,
+  type RawCorrection,
+} from './student-activities.repository';
 import { readWeeklyAttendance } from './weekly-attendance';
 import type { SupervisorScope } from '../../identity/domain/user-role.enum';
 import { ForbiddenException, Injectable } from '@nestjs/common';
@@ -153,13 +158,14 @@ export class TeacherMonitoringRepository {
     const rows = await this.db.query<
       Array<
         Omit<MonitoringStudent, 'old' | 'baseline'> & {
+          snapshots: RawCorrection[];
           old_coverage: string;
           program_coverage: string;
         }
       >
     >(
       `SELECT m.id AS membership_id,m.started_at::text,u.timezone,COALESCE(u.full_name,concat_ws(' ',o.first_name,o.last_name)) AS full_name,g.id AS group_id,g.name AS group_name,g.recitation_day,
-      o.memorization_direction,o.old_coverage::text,o.program_coverage::text,
+      (${correctionsSql}) AS snapshots,o.memorization_direction,o.old_coverage::text,o.program_coverage::text,
       CASE WHEN $3::uuid IS NOT NULL THEN COALESCE((
         SELECT jsonb_object_agg(w.week_start::text,w.present) FROM student_weekly_attendance w WHERE w.membership_id=m.id
       ),'{}'::jsonb) ELSE '{}'::jsonb END AS attendance_by_week,
@@ -170,6 +176,7 @@ export class TeacherMonitoringRepository {
     );
     return rows.map((r) => ({
       ...r,
+      corrections: parseCorrections(r.snapshots),
       old: parseRanges(r.old_coverage),
       baseline: parseRanges(r.program_coverage),
     }));

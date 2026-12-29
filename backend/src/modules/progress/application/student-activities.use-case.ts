@@ -1,4 +1,12 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
+  validatedCoverage,
+  creditAfterCorrection,
+  type Selection,
+  type Correction,
+} from '../domain/memorization-correction';
+import {
+  ConflictException,
   Inject,
   Injectable,
   UnprocessableEntityException,
@@ -116,13 +124,53 @@ function describeRanges(
     pages: Math.round(pagesOf(ranges) * 10) / 10,
   };
 }
+type CoverageContext = Pick<
+  StudentActivityContext,
+  'old' | 'baseline' | 'activities' | 'corrections'
+>;
+function sinceCorrection<T extends CoverageContext>(
+  context: T,
+  snapshot?: Correction,
+) {
+  if (!snapshot) return context;
+  return {
+    ...context,
+    old: snapshot.old,
+    baseline: snapshot.baseline,
+    activities: context.activities.filter((a) => a.day > snapshot.date),
+    started_at: addDays(snapshot.date, 1),
+  };
+}
+function currentCoverage(context: CoverageContext, today: string) {
+  const snapshot = context.corrections?.filter((c) => c.date <= today).at(-1);
+  const active = sinceCorrection(context, snapshot);
+  return { old: active.old, program: programCoverage(active, today) };
+}
+function editableCoverage(context: StudentActivityContext, today: string) {
+  const { old, program } = currentCoverage(context, today);
+  const intervals = (r: OrdinalRange[]) =>
+    r.map(([start_ordinal, end_ordinal]) => ({ start_ordinal, end_ordinal }));
+  const last = completedHistory(context).at(-1);
+  return {
+    old: intervals(old),
+    program: intervals(program),
+    revision: [
+      context.membership_id,
+      today,
+      context.corrections?.at(-1)?.revision,
+      last?.day,
+      last?.range.join('-'),
+    ].join(':'),
+  };
+}
 export function progress(
-  context: Pick<StudentActivityContext, 'old' | 'baseline' | 'activities'>,
+  context: CoverageContext,
   hizbs: HizbBoundaryRecord[],
   today: string,
 ) {
-  const old = new Set(expandRanges(context.old)),
-    program = new Set(expandRanges(programCoverage(context, today)));
+  const current = currentCoverage(context, today);
+  const old = new Set(expandRanges(current.old)),
+    program = new Set(expandRanges(current.program));
   let oldComplete = 0,
     programComplete = 0,
     totalComplete = 0;
@@ -159,6 +207,25 @@ export function progress(
   return { oldComplete, programComplete, totalComplete, grid };
 }
 export function planForDates(
+  context: StudentActivityContext,
+  dates: readonly string[],
+  surahs: SurahRecord[],
+  hizbs: HizbBoundaryRecord[],
+) {
+  // Progress changes on save. Daily assignments switch only the following day.
+  // Split a week at each correction so prior assignments and carry-over stay isolated.
+  const batches: { snapshot?: Correction; dates: string[] }[] = [];
+  for (const date of dates) {
+    const snapshot = context.corrections?.filter((c) => c.date < date).at(-1);
+    const batch = batches.at(-1);
+    if (batch && batch.snapshot === snapshot) batch.dates.push(date);
+    else batches.push({ snapshot, dates: [date] });
+  }
+  return batches.flatMap((b) =>
+    planPeriod(sinceCorrection(context, b.snapshot), b.dates, surahs, hizbs),
+  );
+}
+function planPeriod(
   context: StudentActivityContext,
   dates: readonly string[],
   surahs: SurahRecord[],
@@ -382,6 +449,48 @@ export class StudentActivitiesUseCase {
     @Inject(HIZB_BOUNDARY_REPOSITORY)
     private readonly hizbs: IHizbBoundaryRepository,
   ) {}
+  async correct(
+    userId: string,
+    change: { old: Selection[]; program: Selection[]; revision: string },
+    now = new Date(),
+  ) {
+    const coverage = validatedCoverage(change.old, change.program);
+    if (!coverage) invalid('تحقّق من حدود المقاطع وعدم تداخلها');
+    const hizbs = await this.hizbs.findAll();
+    return this.repository.transaction(userId, async (context, manager) => {
+      const today = localDateInTimezone(now, context.timezone);
+      if (
+        change.revision !== editableCoverage(context, today).revision ||
+        (context.corrections?.at(-1)?.date ?? '') > today
+      )
+        throw new ConflictException({
+          error: 'STALE_COVERAGE',
+          message: 'تغيّر المحفوظ. أعد فتح التعديل وحاول مجددا.',
+        });
+      const current = currentCoverage(context, today);
+      if (
+        isDeepStrictEqual(current.old, coverage.old) &&
+        isDeepStrictEqual(current.program, coverage.baseline)
+      )
+        return { progress: progress(context, hizbs, today) };
+      await this.repository.saveCorrection(
+        manager,
+        context.membership_id,
+        today,
+        coverage.old,
+        coverage.baseline,
+      );
+      const grid = progress({ ...coverage, activities: [] }, hizbs, today);
+      await this.repository.syncCoverage(
+        manager,
+        context.membership_id,
+        coverage.baseline,
+        grid.programComplete,
+        null,
+      );
+      return { progress: grid };
+    });
+  }
   async history(userId: string, offset: number, now = new Date()) {
     const [surahs, hizbs] = await Promise.all([
       this.surahs.findAll(),
@@ -502,7 +611,26 @@ export class StudentActivitiesUseCase {
           row.memo_done &&
           (!previousCredit || previousEnd !== row.memo_end)
         ) {
-          const ranges = programCoverage(context, today);
+          const snapshot = context.corrections?.at(-1);
+          if (
+            snapshot?.date === today &&
+            row.memo_start !== null &&
+            row.memo_end !== null
+          ) {
+            snapshot.baseline = creditAfterCorrection(
+              snapshot,
+              [row.memo_start, row.memo_end],
+              previousCredit ? previousEnd : null,
+            );
+            await this.repository.saveCorrection(
+              manager,
+              context.membership_id,
+              today,
+              snapshot.old,
+              snapshot.baseline,
+            );
+          }
+          const ranges = currentCoverage(context, today).program;
           const selected = new Set(expandRanges(ranges));
           const complete = hizbs.filter((h) => {
             for (let n = h.startOrdinal; n <= h.endOrdinal; n++)
@@ -542,6 +670,7 @@ export class StudentActivitiesUseCase {
           pages: Math.round(plan.cycle.pages * 10) / 10,
           portions: plan.cycle.portions.map((p) => describeRanges(p, surahs)),
         },
+        coverage: editableCoverage(context, today),
         progress: progress(context, hizbs, today),
       };
     });

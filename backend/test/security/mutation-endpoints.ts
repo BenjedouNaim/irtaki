@@ -23,6 +23,7 @@ export const MUTATION_ROUTES: readonly string[] = [
   'POST /onboarding/check-phone',
   'POST /onboarding/memorization-preview',
   'PATCH /me/activities',
+  'PATCH /me/activities/coverage',
   'PATCH /me',
   'PATCH /onboarding/:id/group',
   'PATCH /users/:id/role',

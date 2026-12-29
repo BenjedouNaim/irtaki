@@ -330,6 +330,68 @@ describe('Onboarding — roster claim and registration', () => {
           repetition: { completed: true, timing },
         });
       });
+    const service = app.get(StudentActivitiesUseCase);
+    const before = await service.execute(user.id);
+    const change = {
+      revision: before.coverage.revision,
+      old: [{ start_ordinal: 100, end_ordinal: 105 }],
+      program: [{ start_ordinal: 1, end_ordinal: 7 }],
+    };
+    const correct = (token: string, body: object) =>
+      http()
+        .patch('/api/v1/me/activities/coverage')
+        .set('Authorization', token)
+        .send(body);
+    await correct(teacherAuth, change).expect(403);
+    await correct(auth, before.coverage).expect(200);
+    expect((await service.execute(user.id)).coverage).toEqual(before.coverage);
+    await correct(auth, { ...change, program: change.old }).expect(422);
+    await correct(auth, {
+      ...change,
+      old: [{ start_ordinal: 7, end_ordinal: 6215 }],
+    }).expect(422);
+    const responses = await Promise.all([
+      correct(auth, change),
+      correct(auth, change),
+    ]);
+    expect(responses.map((x) => x.status).sort()).toEqual([200, 409]);
+    const updated = await service.execute(user.id);
+    expect(updated.coverage).toMatchObject({
+      old: change.old,
+      program: change.program,
+    });
+    expect(updated.memorization).toEqual(before.memorization);
+    expect(updated.cycle).toEqual(before.cycle);
+    expect((await history().expect(200)).body).toEqual(credited.body);
+    await http()
+      .get('/api/v1/memberships/' + member.id + '/activities')
+      .set('Authorization', teacherAuth)
+      .expect(200)
+      .expect((r) =>
+        expect(r.body).toMatchObject({
+          progress: updated.progress,
+          days: (credited.body as History).days,
+        }),
+      );
+    const nextDate = addDays(date, 1);
+    const afterCorrection = await service.execute(
+      user.id,
+      undefined,
+      new Date(nextDate + 'T12:00:00Z'),
+    );
+    expect(afterCorrection.cycle.start_date).toBe(nextDate);
+    expect(afterCorrection.memorization?.from).toEqual({ surah: 2, ayah: 1 });
+    expect(afterCorrection.coverage.program).toEqual(change.program);
+    await correct(auth, {
+      ...change,
+      revision: updated.coverage.revision,
+      old: [],
+      program: [],
+    }).expect(200);
+    expect((await service.execute(user.id)).coverage).toMatchObject({
+      old: [],
+      program: [],
+    });
   });
   it('records both revision portions independently and does not count new students as missing reports', async () => {
     const phone = '+21620123460';
