@@ -6,6 +6,15 @@ If you (the agent) find this file inaccurate after a change you made, correct it
 
 ---
 
+## Approved student memorization corrections (2026-12-29)
+
+Students can edit both old and program memorization from التقدّم using the
+onboarding selectors. GET /me/activities returns the current ranges and a
+revision. Student-only PATCH /me/activities/coverage saves both sets together.
+Progress updates immediately. Today's assignments, earlier history, attendance
+and membership stay intact. A new cycle starts tomorrow using the corrected
+coverage. Earlier completions must not reintroduce removed verses.
+
 ## Approved workflow cleanup (2026-12-27)
 
 The current workflow supersedes the historical references below. Onboarding and

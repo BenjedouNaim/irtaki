@@ -1,3 +1,4 @@
+import type { Correction } from '../domain/memorization-correction';
 import { readWeeklyAttendance } from './weekly-attendance';
 import {
   Injectable,
@@ -32,12 +33,25 @@ export interface StudentActivityContext {
   old: OrdinalRange[];
   baseline: OrdinalRange[];
   activities: ActivityRow[];
+  corrections?: Correction[];
 }
 function parseRanges(value: string): OrdinalRange[] {
   return [...value.matchAll(/\[(\d+),(\d+)\)/g)].map((m) => [
     Number(m[1]),
     Number(m[2]) - 1,
   ]);
+}
+export const correctionsSql = `SELECT COALESCE(jsonb_agg(jsonb_build_object('date',corrected_on::text,'revision',revision,'old',old_coverage::text,'baseline',program_coverage::text) ORDER BY corrected_on),'[]'::jsonb) FROM memorization_corrections WHERE membership_id=m.id`;
+export type RawCorrection = Omit<Correction, 'old' | 'baseline'> & {
+  old: string;
+  baseline: string;
+};
+export function parseCorrections(rows: RawCorrection[]) {
+  return rows.map((r) => ({
+    ...r,
+    old: parseRanges(r.old),
+    baseline: parseRanges(r.baseline),
+  }));
 }
 @Injectable()
 export class StudentActivitiesRepository {
@@ -96,8 +110,14 @@ export class StudentActivitiesRepository {
       `SELECT activity_date::text AS day,memo_start,memo_end,memo_done,memo_timing,repetition_timing,tafsir_done,recent_done,rotating_done FROM student_daily_activities WHERE membership_id=$1 ORDER BY activity_date`,
       [row.membership_id],
     );
+    // Read after acquiring the membership lock so concurrent saves see the latest revision.
+    const [result] = await manager.query<{ snapshots: RawCorrection[] }[]>(
+      `SELECT (${correctionsSql}) AS snapshots FROM memberships m WHERE m.id=$1`,
+      [row.membership_id],
+    );
     return {
       ...row,
+      corrections: parseCorrections(result.snapshots),
       old: parseRanges(row.old_coverage),
       baseline: parseRanges(row.program_coverage),
       activities,
@@ -133,8 +153,25 @@ export class StudentActivitiesRepository {
       ],
     );
   }
+  async saveCorrection(
+    manager: EntityManager,
+    id: string,
+    date: string,
+    old: OrdinalRange[],
+    program: OrdinalRange[],
+  ) {
+    const encode = (ranges: OrdinalRange[]) =>
+      '{' +
+      ranges.map(([a, b]) => '[' + a + ',' + (b + 1) + ')').join(',') +
+      '}';
+    await manager.query(
+      `INSERT INTO memorization_corrections(membership_id,corrected_on,revision,old_coverage,program_coverage)
+    VALUES ($1,$2,$3,$4,$5) ON CONFLICT(membership_id,corrected_on) DO UPDATE SET
+    revision=excluded.revision,old_coverage=excluded.old_coverage,program_coverage=excluded.program_coverage`,
+      [id, date, uuidv7(), encode(old), encode(program)],
+    );
+  }
   // Keep the existing coverage projection coherent for staff and other readers.
-  // Source of truth is the immutable onboarding baseline + today's editable activities.
   async syncCoverage(
     manager: EntityManager,
     id: string,

@@ -9,6 +9,10 @@ import {
   Req,
 } from '@nestjs/common';
 import {
+  IsArray,
+  ArrayMaxSize,
+  IsString,
+  MaxLength,
   IsBoolean,
   IsIn,
   IsISO8601,
@@ -29,6 +33,23 @@ import {
   StudentActivitiesUseCase,
   type ActivityChange,
 } from '../application/student-activities.use-case';
+class IntervalDto {
+  @IsInt() start_ordinal!: number;
+  @IsInt() end_ordinal!: number;
+}
+class CorrectionDto {
+  @IsString() @MaxLength(160) revision!: string;
+  @IsArray()
+  @ArrayMaxSize(3107)
+  @ValidateNested({ each: true })
+  @Type(() => IntervalDto)
+  old!: IntervalDto[];
+  @IsArray()
+  @ArrayMaxSize(3107)
+  @ValidateNested({ each: true })
+  @Type(() => IntervalDto)
+  program!: IntervalDto[];
+}
 class SessionTimingDto {
   @IsISO8601({ strict: true })
   started_at!: string;
@@ -77,6 +98,12 @@ export class StudentActivitiesController {
     @Query('week_offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
   ) {
     return this.activities.history(req.user.id, offset);
+  }
+  @Patch('coverage') correct(
+    @Req() req: AuthRequest,
+    @Body() dto: CorrectionDto,
+  ) {
+    return this.activities.correct(req.user.id, dto);
   }
   @Patch() change(@Req() req: AuthRequest, @Body() dto: ActivityChangeDto) {
     return this.activities.execute(req.user.id, dto);

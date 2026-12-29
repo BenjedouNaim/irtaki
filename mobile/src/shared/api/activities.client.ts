@@ -28,7 +28,18 @@ export interface MemorizationPortion extends MemorizationRange {
   tafsir?: { completed: boolean };
   completed: boolean;
 }
+export interface EditableCoverage {
+  old: { start_ordinal: number; end_ordinal: number }[];
+  program: EditableCoverage['old'];
+  revision: string;
+}
+export const correctCoverage = (change: EditableCoverage) =>
+  apiClient.patch<{ progress: StudentActivities['progress'] }>(
+    '/me/activities/coverage',
+    change,
+  );
 export interface StudentActivities {
+  coverage?: EditableCoverage;
   date: string;
   timezone: string;
   recitation: boolean;

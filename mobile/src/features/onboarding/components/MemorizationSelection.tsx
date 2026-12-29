@@ -35,6 +35,7 @@ export function MemorizationSelection({
   onDismissHint,
   onNext,
   final,
+  nextLabel,
   loading,
   error,
 }: {
@@ -48,6 +49,7 @@ export function MemorizationSelection({
   onDismissHint: () => void;
   onNext: () => void;
   final: boolean;
+  nextLabel?: string;
   loading: boolean;
   error?: string;
 }) {
@@ -243,7 +245,7 @@ export function MemorizationSelection({
           testID="open-ayah-range"
         />
         <Button
-          label={final ? 'إتمام التسجيل' : 'متابعة'}
+          label={nextLabel ?? (final ? 'إتمام التسجيل' : 'متابعة')}
           onPress={onNext}
           loading={loading}
           testID="memorization-next"
