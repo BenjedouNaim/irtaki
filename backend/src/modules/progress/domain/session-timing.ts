@@ -1,4 +1,7 @@
-import { localDateInTimezone } from '../../../shared/calendar/local-date';
+import {
+  addDays,
+  localDateInTimezone,
+} from '../../../shared/calendar/local-date';
 
 export const REQUIRED_REPETITIONS = 50;
 
@@ -22,7 +25,7 @@ export function validSessionTiming(
     timing.duration_seconds >= 0 &&
     timing.duration_seconds <= spanSeconds &&
     end.getTime() <= now.getTime() &&
-    localDateInTimezone(start, timezone) === day &&
-    localDateInTimezone(end, timezone) === day
+    localDateInTimezone(start, timezone) >= day &&
+    localDateInTimezone(end, timezone) <= addDays(day, 1)
   );
 }

@@ -24,7 +24,8 @@ import { rowStart } from '@/shared/theme/rtl';
 import { fontFamilies, typography } from '@/shared/theme/typography';
 import { surahName } from './ActivitySheets';
 import { ManualSessionSheet } from './manual-session-sheet';
-import { clockText, sessionDate, stopwatchText } from './session-time';
+import { deadline } from './activity-deadline';
+import { clockText, stopwatchText } from './session-time';
 import {
   draftTiming,
   elapsedMilliseconds,
@@ -130,7 +131,9 @@ export function StudentSessionScreen({
   const timezone =
     activity?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const validDay =
-    activity?.date === date && sessionDate(now, timezone) === date;
+    activity?.date === date &&
+    (now < deadline(date, timezone) ||
+      (draft && draft.startedAt < deadline(date, timezone)));
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);

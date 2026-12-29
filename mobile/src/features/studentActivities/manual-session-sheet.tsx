@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { Banner, Button } from '@/shared/components';
+import { Button } from '@/shared/components';
 import { ModalSheet } from '@/shared/components/ModalSheet';
 import type {
   SessionKind,
@@ -10,7 +10,7 @@ import { typography } from '@/shared/theme/typography';
 import { arabicText } from '@/shared/theme/arabicText';
 import { rowStart } from '@/shared/theme/rtl';
 import { SessionTimeField } from './session-time-field';
-import { clockText, durationText, manualTiming } from './session-time';
+import { clockText, durationText, validateManualTiming } from './session-time';
 
 interface ManualSessionSheetProps {
   kind: SessionKind;
@@ -37,7 +37,14 @@ export function ManualSessionSheet({
     clockText(startedAt ?? Date.now(), timezone),
   );
   const [end, setEnd] = useState(() => clockText(Date.now(), timezone));
-  const timing = manualTiming(date, start, end, timezone, Date.now());
+  const { timing, message } = validateManualTiming(
+    date,
+    start,
+    end,
+    timezone,
+    Date.now(),
+  );
+  const feedback = error || (start !== end ? message : null);
   const repetition = kind === 'repetition';
 
   return (
@@ -47,7 +54,7 @@ export function ManualSessionSheet({
       onClose={onClose}
       testID="manual-session-sheet"
     >
-      <View className="gap-3">
+      <View className="gap-3 pb-3">
         {repetition && (
           <Text
             className={`${typography.bodySm} text-fg-secondary dark:text-fg-secondary-dark`}
@@ -68,29 +75,33 @@ export function ManualSessionSheet({
           onChange={setEnd}
           testID="session-manual-end"
         />
-        <View
-          className={`${rowStart} justify-between border-t border-line dark:border-line-dark pt-3`}
-        >
-          <Text
-            className={`${typography.bodyMd} text-fg-secondary dark:text-fg-secondary-dark`}
-          >
-            المدة
-          </Text>
-          <Text
-            className={`${typography.bodyMdMedium} text-fg dark:text-fg-dark`}
-          >
-            {timing ? durationText(timing.duration_seconds) : '—'}
-          </Text>
+        {/* Android measures the sheet on open. Share space for duration and feedback. */}
+        <View className="border-t border-line dark:border-line-dark pt-3">
+          <View className="min-h-12 justify-center">
+            {feedback ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                className={`${typography.bodySm} text-fg-error dark:text-fg-warning-dark`}
+                style={arabicText}
+              >
+                {feedback}
+              </Text>
+            ) : (
+              <View className={`${rowStart} justify-between`}>
+                <Text
+                  className={`${typography.bodyMd} text-fg-secondary dark:text-fg-secondary-dark`}
+                >
+                  المدة
+                </Text>
+                <Text
+                  className={`${typography.bodyMdMedium} text-fg dark:text-fg-dark`}
+                >
+                  {timing ? durationText(timing.duration_seconds) : '—'}
+                </Text>
+              </View>
+            )}
+          </View>
         </View>
-        {error && <Banner tone="error" message={error} />}
-        {!timing && start !== end && (
-          <Text
-            className={`${typography.bodySm} text-fg-secondary dark:text-fg-secondary-dark`}
-            style={arabicText}
-          >
-            اختر وقت انتهاء بعد وقت البدء وفي حدود اليوم.
-          </Text>
-        )}
         <Button
           label={repetition ? 'إتمام التكرار' : 'إتمام الحفظ'}
           testID="session-manual-save"

@@ -1,5 +1,23 @@
 import React, { useState } from 'react';
-import { Linking, Platform, Pressable, Text, View } from 'react-native';
+import { Button, ConfirmationDialog } from '@/shared/components';
+import { useThemeColors } from '@/shared/theme/colors';
+import {
+  deadline,
+  mandatoryComplete,
+  countdown,
+  shiftDay,
+} from './activity-deadline';
+import { weekday } from './activity-history-copy';
+import { sessionDate } from './session-time';
+import { useSessionDraft } from './session-draft';
+import {
+  useWindowDimensions,
+  Linking,
+  Platform,
+  Pressable,
+  Text,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Icon, type IconName } from '@/shared/components/Icon';
@@ -9,7 +27,7 @@ import { listSurahs } from '@/shared/api/quran.client';
 import { typography } from '@/shared/theme/typography';
 import { rowStart } from '@/shared/theme/rtl';
 import { arabicText } from '@/shared/theme/arabicText';
-import { useMe } from '@/features/dashboard/hooks/useMe';
+
 import { useStudentActivities } from './useStudentActivities';
 import { MemorizationTaskRows } from './memorization-task-rows';
 import { tafsirReaderUrl } from './tafsir-reader';
@@ -101,9 +119,9 @@ export function TaskTitle({
   );
 }
 export function StudentActivitiesHome() {
-  const { query, mutation } = useStudentActivities(),
+  const { query, mutation, now, me } = useStudentActivities(),
     router = useRouter();
-  const me = useMe();
+
   const surahs = useQuery({
     queryKey: ['quran', 'surahs'],
     queryFn: listSurahs,
@@ -117,6 +135,10 @@ export function StudentActivitiesHome() {
     memo: MemorizationPortion;
   } | null>(null);
   const data = query.data;
+  const colors = useThemeColors();
+  const { width, fontScale } = useWindowDimensions();
+  const compactShare = width / fontScale < 380;
+  const [confirm, setConfirm] = useState<string | null>(null);
   const names = surahs.data ?? [];
   if (query.isPending || surahs.isPending)
     return <SkeletonLoader variant="card" />;
@@ -131,6 +153,19 @@ export function StudentActivitiesHome() {
         }}
       />
     );
+  const left = deadline(data.date, data.timezone) - now;
+  const expired = left <= 0;
+  const complete = mandatoryComplete(data);
+  const canAdvance =
+    complete && !expired && data.date < sessionDate(now, data.timezone);
+  const nextDay = weekday(shiftDay(data.date, 1));
+  const status = countdown(left, complete);
+  const tint = {
+    success: colors.textBrand,
+    warning: colors.textWarning,
+    error: colors.textError,
+    secondary: colors.textSecondary,
+  }[status.tone];
   const toggle = (
     activity: 'recent' | 'rotating' | 'tafsir',
     completed: boolean,
@@ -169,7 +204,7 @@ export function StudentActivitiesHome() {
         title={title}
         icon="layers"
         done={portion.completed}
-        disabled={mutation.isPending || !portion.ranges.length}
+        disabled={expired || mutation.isPending || !portion.ranges.length}
         onToggle={() => toggle(kind, portion.completed)}
         completion="تمّت المراجعة"
       />
@@ -215,35 +250,91 @@ export function StudentActivitiesHome() {
   );
   return (
     <View className="gap-4">
-      <View
-        className={`${rowStart} flex-wrap items-center justify-between gap-x-3 gap-y-2`}
-      >
-        <View className={`${rowStart} items-center gap-3`}>
+      <View className={`${rowStart} items-center justify-between gap-2`}>
+        <View className={`${rowStart} flex-1 items-center gap-2`}>
           <View className="w-11 h-11 rounded-full bg-primary-subtle dark:bg-primary-subtle-dark items-center justify-center">
             <Icon name="book" tone="brand" />
           </View>
-          <Text
-            accessibilityRole="header"
-            className={`${typography.headingLg} text-brand dark:text-brand-dark`}
-          >
-            ورد اليوم
-          </Text>
+          <View className="shrink">
+            <Text
+              accessibilityRole="header"
+              className={`${typography.headingLg} text-brand dark:text-brand-dark`}
+            >
+              ورد {weekday(data.date)}
+            </Text>
+            <View
+              className={`${rowStart} gap-1 items-center ${status.tone === 'error' ? 'dark:bg-error-subtle rounded-sm px-1' : ''}`}
+            >
+              <Icon
+                name={complete ? 'check' : 'clock'}
+                size={15}
+                tintColor={tint}
+              />
+              <Text
+                numberOfLines={expired ? undefined : 1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[arabicText, { color: tint }]}
+                className={`${typography.bodySm} shrink`}
+              >
+                {status.text}
+              </Text>
+            </View>
+          </View>
         </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="مشاركة على واتساب"
           onPress={shareToday}
-          className={`${rowStart} min-h-11 items-center justify-center gap-2 rounded-md border-[1.5px] border-line-brand dark:border-line-brand-dark px-4 py-1 active:bg-primary-subtle dark:active:bg-primary-subtle-dark`}
+          className={`${rowStart} min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border-[1.5px] border-line-brand dark:border-line-brand-dark px-2 py-1 active:bg-primary-subtle dark:active:bg-primary-subtle-dark`}
         >
           <Icon name="whatsapp" size={21} tone="brand" />
-          <Text
-            className={`${typography.labelLg} text-brand dark:text-brand-dark`}
-            style={arabicText}
-          >
-            مشاركة على واتساب
-          </Text>
+          {!compactShare && (
+            <Text
+              className={`${typography.labelLg} text-brand dark:text-brand-dark`}
+              style={arabicText}
+            >
+              مشاركة
+            </Text>
+          )}
         </Pressable>
       </View>
+      {canAdvance && (
+        <Button
+          label={`الانتقال إلى ورد ${nextDay}`}
+          onPress={() => setConfirm(data.date)}
+          disabled={mutation.isPending}
+        />
+      )}
+      {expired && (
+        <Button
+          label="ترك الجلسة والانتقال إلى الورد التالي"
+          onPress={() => setConfirm(data.date)}
+        />
+      )}
+      {confirm === data.date && (canAdvance || expired) && (
+        <ConfirmationDialog
+          visible
+          weight="standard"
+          title={`الانتقال إلى ورد ${nextDay}؟`}
+          message={
+            expired
+              ? 'ستفقد الجلسة غير المحفوظة ولن تتمكّن من العودة إليها.'
+              : 'لن تتمكّن من العودة لتعديل ورد ' +
+                weekday(data.date) +
+                ' بعد الانتقال.'
+          }
+          confirmLabel="الانتقال"
+          cancelLabel="رجوع"
+          loading={mutation.isPending}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            setConfirm(null);
+            if (expired) useSessionDraft.getState().clear();
+            else mutation.mutate({ activity: 'advance', date: data.date });
+          }}
+        />
+      )}
       {shareError && (
         <Banner
           tone="error"
@@ -274,6 +365,7 @@ export function StudentActivitiesHome() {
             </Text>
             <Pressable
               accessibilityRole="button"
+              disabled={expired}
               onPress={() =>
                 setMemoEdit({ date: data.date, memo: memorization })
               }
@@ -294,7 +386,7 @@ export function StudentActivitiesHome() {
             detail="اختياري"
             icon="file-text"
             done={tafsir?.completed ?? false}
-            disabled={!tafsir || mutation.isPending}
+            disabled={expired || !tafsir || mutation.isPending}
             onToggle={() => toggle('tafsir', tafsir?.completed ?? false)}
             action={
               <Pressable
@@ -320,7 +412,7 @@ export function StudentActivitiesHome() {
       )}
       {revision('recent', 'مراجعة المحفوظ الجديد', data.recent)}
       {revision('rotating', 'مراجعة بقية المحفوظ', data.rotating)}
-      {memoEdit && (
+      {memoEdit && memoEdit.date === data.date && !expired && (
         <EditMemorization
           memo={memoEdit.memo}
           surahs={names}

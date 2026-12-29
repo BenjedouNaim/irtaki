@@ -105,6 +105,7 @@ function launch(component = <StudentTabs />) {
 describe('Student daily activities', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-06T12:00:00Z'));
     useAuthStore.getState().setSession('token', 'Student', 'u1');
     jest.mocked(activities.getStudentActivities).mockResolvedValue(data);
     jest.mocked(meApi.getMe).mockResolvedValue({
@@ -137,7 +138,7 @@ describe('Student daily activities', () => {
   });
   it('retains the greeting, profile link and payment tab', async () => {
     launch();
-    await screen.findByText('ورد اليوم');
+    await screen.findByText('ورد الأحد');
     expect(screen.getByTestId('home-header-greeting').props.children).toMatch(
       /محمد/,
     );
@@ -152,6 +153,34 @@ describe('Student daily activities', () => {
     expect(mockPush).toHaveBeenCalledWith('/(app)/profile');
     fireEvent.press(screen.getByTestId('student-tab-bar-payment'));
     expect(await screen.findByText('الدفع قريبًا')).toBeTruthy();
+  });
+  it('offers a one-way switch only after midnight when required tasks are complete', async () => {
+    jest.mocked(Date.now).mockReturnValue(Date.parse('2026-12-07T03:40:00Z'));
+    jest.mocked(activities.getStudentActivities).mockResolvedValue({
+      ...data,
+      memorization: {
+        ...data.memorization!,
+        completed: true,
+        tafsir: { completed: false },
+      },
+      recent: { ...data.recent, completed: true },
+      rotating: { ...data.rotating, completed: true },
+    });
+    jest
+      .mocked(activities.updateStudentActivity)
+      .mockResolvedValue({ ...data, date: '2026-12-07' });
+    launch();
+    const go = await screen.findByText('الانتقال إلى ورد الاثنين');
+    expect(screen.getByText('أتممت وردك').props.numberOfLines).toBe(1);
+    fireEvent.press(go);
+    expect(activities.updateStudentActivity).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByTestId('confirmation-dialog-confirm-button'));
+    await screen.findByText('ورد الاثنين');
+    expect(activities.updateStudentActivity).toHaveBeenCalledWith({
+      activity: 'advance',
+      date: data.date,
+    });
+    expect(screen.queryByText('الانتقال إلى ورد الاثنين')).toBeNull();
   });
   it('opens weekly history, shows saved attendance, and opens the selected day', async () => {
     const history: activities.StudentActivityWeek = {
@@ -241,7 +270,7 @@ describe('Student daily activities', () => {
   });
   it('shows the three tasks, only completed labels appear after marking', async () => {
     launch();
-    await screen.findByText('ورد اليوم');
+    await screen.findByText('ورد الأحد');
     expect(screen.queryByText('تمّت المراجعة')).toBeNull();
     jest.mocked(activities.updateStudentActivity).mockResolvedValue({
       ...data,
@@ -263,7 +292,7 @@ describe('Student daily activities', () => {
       .mocked(activities.getStudentActivities)
       .mockResolvedValue({ ...data, recitation: true, memorization: null });
     launch();
-    await screen.findByText('ورد اليوم');
+    await screen.findByText('ورد الأحد');
     expect(screen.queryByTestId('open-hifdh-session')).toBeNull();
     expect(screen.queryByRole('link', { name: 'اقرأ التفسير' })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'التفسير' })).toBeNull();
