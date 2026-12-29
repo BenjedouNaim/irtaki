@@ -11,12 +11,15 @@ import {
 import {
   correctCoverage,
   type EditableCoverage,
+  type StudentActivities,
 } from '@/shared/api/activities.client';
 import { listSurahs, listHizbBoundaries } from '@/shared/api/quran.client';
 import { useAuthStore } from '@/shared/auth';
 import { ApiError } from '@/shared/api/types';
 import { typography } from '@/shared/theme/typography';
 import { MemorizationSelection } from '@/features/onboarding/components/MemorizationSelection';
+import { useSessionDraft } from './session-draft';
+import { studentHistoryKey } from './use-student-history';
 import { useStudentActivities } from './useStudentActivities';
 
 export function EditCoverageScreen() {
@@ -32,8 +35,20 @@ export function EditCoverageScreen() {
     staleTime: Infinity,
   });
   const data = query.data?.coverage;
-  if (data && surahs.data?.length === 114 && hizbs.data?.length === 60)
-    return <Editor initial={data} surahs={surahs.data} hizbs={hizbs.data} />;
+  if (
+    query.data &&
+    data &&
+    surahs.data?.length === 114 &&
+    hizbs.data?.length === 60
+  )
+    return (
+      <Editor
+        today={query.data}
+        initial={data}
+        surahs={surahs.data}
+        hizbs={hizbs.data}
+      />
+    );
   return (
     <View className="flex-1 bg-canvas dark:bg-canvas-dark">
       <TopBar title="تعديل المحفوظ" />
@@ -55,10 +70,12 @@ export function EditCoverageScreen() {
 }
 
 function Editor({
+  today,
   initial,
   surahs,
   hizbs,
 }: {
+  today: StudentActivities;
   initial: EditableCoverage;
   surahs: Awaited<ReturnType<typeof listSurahs>>;
   hizbs: Awaited<ReturnType<typeof listHizbBoundaries>>;
@@ -69,10 +86,34 @@ function Editor({
   const [confirm, setConfirm] = useState(false);
   const id = useAuthStore((s) => s.userId);
   const client = useQueryClient();
+  const session = useSessionDraft((s) => s.draft);
+  const hasTimer =
+    session &&
+    session.userId === id &&
+    session.date === today.date &&
+    session.kind === 'memorization';
+  const message =
+    'يتغيّر التقدّم وورد اليوم فورًا، وتبدأ دورة المراجعة الجديدة اليوم. تبقى المهام المنجزة وسجلّ الحضور كما هي.';
   const save = useMutation({
     mutationFn: correctCoverage,
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ['student-activities', id] });
+      const key = ['student-activities', id];
+      await Promise.all([
+        client.invalidateQueries({ queryKey: key }),
+        client.invalidateQueries({ queryKey: studentHistoryKey(id) }),
+      ]);
+      const refreshed = client.getQueryData<StudentActivities>(key);
+      const store = useSessionDraft.getState();
+      if (
+        hasTimer &&
+        store.draft === session &&
+        refreshed &&
+        (JSON.stringify(today.memorization?.from) !==
+          JSON.stringify(refreshed.memorization?.from) ||
+          JSON.stringify(today.memorization?.to) !==
+            JSON.stringify(refreshed.memorization?.to))
+      )
+        store.clear();
       if (router.canGoBack()) router.back();
     },
     onError: () => setConfirm(false),
@@ -143,7 +184,11 @@ function Editor({
         visible={confirm}
         weight="standard"
         title="حفظ تعديلات المحفوظ؟"
-        message="سيُحدّث التقدّم الآن، وتبدأ دورة مراجعة جديدة غدًا. لن يتغيّر ورد اليوم أو سجلّك السابق."
+        message={
+          hasTimer
+            ? message + ' إذا تغيّر مقطع الحفظ، سيُصفّر المؤقّت.'
+            : message
+        }
         confirmLabel="حفظ التعديلات"
         cancelLabel="رجوع"
         loading={save.isPending}

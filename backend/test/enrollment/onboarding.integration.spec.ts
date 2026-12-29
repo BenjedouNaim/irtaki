@@ -361,8 +361,15 @@ describe('Onboarding — roster claim and registration', () => {
       program: change.program,
     });
     expect(updated.memorization).toEqual(before.memorization);
-    expect(updated.cycle).toEqual(before.cycle);
-    expect((await history().expect(200)).body).toEqual(credited.body);
+    expect(updated.cycle.start_date).toBe(date);
+    expect(updated.recent.ranges).not.toEqual(before.recent.ranges);
+    const correctedWeek = (await history().expect(200)).body as History;
+    expect(
+      correctedWeek.days.find((d) => d.date === date)?.activity?.memorization,
+    ).toEqual(
+      (credited.body as History).days.find((d) => d.date === date)?.activity
+        ?.memorization,
+    );
     await http()
       .get('/api/v1/memberships/' + member.id + '/activities')
       .set('Authorization', teacherAuth)
@@ -370,7 +377,7 @@ describe('Onboarding — roster claim and registration', () => {
       .expect((r) =>
         expect(r.body).toMatchObject({
           progress: updated.progress,
-          days: (credited.body as History).days,
+          days: correctedWeek.days,
         }),
       );
     const nextDate = addDays(date, 1);
@@ -1094,5 +1101,86 @@ describe('Onboarding — roster claim and registration', () => {
       ]);
       await db.query('DELETE FROM groups WHERE id=$1', [next]);
     }
+  });
+  it('replans unfinished work now, preserves completed revision and starts the cycle today', async () => {
+    const phone = '+21620123987';
+    await link(phone);
+    const student = await signIn();
+    await post(student.access_token, { ...base, phone_number: phone }).expect(
+      200,
+    );
+    const service = app.get(StudentActivitiesUseCase);
+    const initial = await service.execute(student.id);
+    const date = initial.date;
+    await service.execute(student.id, {
+      date,
+      activity: 'memorization',
+      end_ayah: 24,
+    });
+    await service.correct(student.id, {
+      revision: initial.coverage.revision,
+      old: [],
+      program: [{ start_ordinal: 1, end_ordinal: 500 }],
+    });
+    const updated = await service.execute(student.id);
+    expect(updated.cycle).toMatchObject({
+      start_date: date,
+      day: 1,
+      length: 2,
+    });
+    expect(updated.memorization?.from).not.toEqual(initial.memorization?.from);
+    expect(updated.memorization?.to.ayah).toBeGreaterThanOrEqual(
+      updated.memorization!.from.ayah,
+    );
+    expect(updated.recent.ranges).not.toEqual(initial.recent.ranges);
+    expect(updated.rotating.ranges.length).toBeGreaterThan(0);
+    const tomorrow = new Date(addDays(date, 1) + 'T12:00:00Z');
+    expect(
+      (await service.execute(student.id, undefined, tomorrow)).cycle.day,
+    ).toBe(2);
+    await service.execute(student.id, {
+      date,
+      activity: 'recent',
+      completed: true,
+    });
+    await service.correct(student.id, {
+      revision: updated.coverage.revision,
+      old: [],
+      program: [],
+    });
+    const empty = await service.execute(student.id);
+    expect(empty.recent).toEqual({ ...updated.recent, completed: true });
+    expect(empty.rotating.ranges).toEqual([]);
+    expect(empty.memorization?.from).toEqual({ surah: 2, ayah: 1 });
+    const undone = await service.execute(student.id, {
+      date,
+      activity: 'recent',
+      completed: false,
+    });
+    expect(undone.recent.ranges).toEqual([]);
+    const end = Date.now() - 100;
+    const timing = {
+      started_at: new Date(end - 3000).toISOString(),
+      ended_at: new Date(end).toISOString(),
+      duration_seconds: 2,
+    };
+    await service.execute(student.id, {
+      date,
+      activity: 'memorization',
+      timing,
+    });
+    const done = await service.execute(student.id, {
+      date,
+      activity: 'repetition',
+      repetitions: 50,
+      timing,
+    });
+    const refreshed = await service.execute(student.id);
+    expect(refreshed.memorization).toEqual(done.memorization);
+    expect(refreshed.recent.ranges).toEqual([]);
+    expect(refreshed.coverage.program.length).toBe(1);
+    const next = await service.execute(student.id, undefined, tomorrow);
+    expect(next.recent.ranges.length).toBeGreaterThan(0);
+    expect(next.coverage.program).toEqual(refreshed.coverage.program);
   });
 });

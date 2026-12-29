@@ -11,9 +11,10 @@ If you (the agent) find this file inaccurate after a change you made, correct it
 Students can edit both old and program memorization from التقدّم using the
 onboarding selectors. GET /me/activities returns the current ranges and a
 revision. Student-only PATCH /me/activities/coverage saves both sets together.
-Progress updates immediately. Today's assignments, earlier history, attendance
-and membership stay intact. A new cycle starts tomorrow using the corrected
-coverage. Earlier completions must not reintroduce removed verses.
+Progress and today's unfinished assignments update on save. The new revision
+cycle starts today. Preserve completed portions, recorded session times, earlier
+history, attendance and membership. Corrections saved under the earlier
+next-day rule retain their original effective dates. Earlier completions must not reintroduce removed verses.
 
 ## Approved workflow cleanup (2026-12-27)
 

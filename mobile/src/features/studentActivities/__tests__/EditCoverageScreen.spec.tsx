@@ -71,6 +71,8 @@ it('preloads existing coverage, excludes overlaps and saves both stages only aft
   expect(screen.getByTestId('hizb-1')).toBeDisabled();
   press('hizb-2');
   press('memorization-next');
+  expect(screen.getByText(/ورد اليوم فورًا/)).toBeTruthy();
+  expect(screen.getByText(/دورة المراجعة الجديدة اليوم/)).toBeTruthy();
   expect(correctCoverage).not.toHaveBeenCalled();
   press('confirmation-dialog-confirm-button');
   await waitFor(() => expect(router.back).toHaveBeenCalled());
