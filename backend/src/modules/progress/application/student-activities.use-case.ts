@@ -4,6 +4,7 @@ import {
   creditAfterCorrection,
   type Selection,
   type Correction,
+  type PreservedTasks,
 } from '../domain/memorization-correction';
 import {
   ConflictException,
@@ -78,11 +79,26 @@ function invalid(message: string): never {
   });
 }
 function completedHistory(
-  context: Pick<StudentActivityContext, 'activities'>,
+  context: Pick<StudentActivityContext, 'activities'> & {
+    correction?: Correction;
+  },
 ): MemorizedDay[] {
-  return context.activities
-    .filter((a) => a.memo_done && a.memo_start !== null && a.memo_end !== null)
-    .map((a) => ({ day: a.day, range: [a.memo_start!, a.memo_end!] }));
+  const history: MemorizedDay[] = [];
+  for (const a of context.activities) {
+    if (!a.memo_done || a.memo_start === null || a.memo_end === null) continue;
+    const correction = context.correction;
+    const range: OrdinalRange = [a.memo_start, a.memo_end];
+    if (correction?.date === a.day) {
+      // Credit present at save time is already represented by the corrected sets.
+      if (correction.preserved?.credited) continue;
+      const old = new Set(expandRanges(correction.old));
+      for (const part of compactRanges(
+        expandRanges([range]).filter((n) => !old.has(n)),
+      ))
+        history.push({ day: a.day, range: part });
+    } else history.push({ day: a.day, range });
+  }
+  return history;
 }
 function programCoverage(
   context: Pick<StudentActivityContext, 'baseline' | 'activities'>,
@@ -137,8 +153,13 @@ function sinceCorrection<T extends CoverageContext>(
     ...context,
     old: snapshot.old,
     baseline: snapshot.baseline,
-    activities: context.activities.filter((a) => a.day > snapshot.date),
-    started_at: addDays(snapshot.date, 1),
+    activities: context.activities.filter(
+      (a) =>
+        a.day > snapshot.date ||
+        (a.day === snapshot.date && snapshot.preserved != null),
+    ),
+    started_at: snapshot.preserved ? snapshot.date : addDays(snapshot.date, 1),
+    correction: snapshot,
   };
 }
 function currentCoverage(context: CoverageContext, today: string) {
@@ -212,11 +233,13 @@ export function planForDates(
   surahs: SurahRecord[],
   hizbs: HizbBoundaryRecord[],
 ) {
-  // Progress changes on save. Daily assignments switch only the following day.
+  // Legacy corrections only took effect on the following day.
   // Split a week at each correction so prior assignments and carry-over stay isolated.
   const batches: { snapshot?: Correction; dates: string[] }[] = [];
   for (const date of dates) {
-    const snapshot = context.corrections?.filter((c) => c.date < date).at(-1);
+    const snapshot = context.corrections
+      ?.filter((c) => c.date < date || (c.date === date && c.preserved != null))
+      .at(-1);
     const batch = batches.at(-1);
     if (batch && batch.snapshot === snapshot) batch.dates.push(date);
     else batches.push({ snapshot, dates: [date] });
@@ -226,7 +249,7 @@ export function planForDates(
   );
 }
 function planPeriod(
-  context: StudentActivityContext,
+  context: StudentActivityContext & { correction?: Correction },
   dates: readonly string[],
   surahs: SurahRecord[],
   hizbs: HizbBoundaryRecord[],
@@ -248,7 +271,9 @@ function planPeriod(
   return plans.map((plan, i) => {
     const date = dates[i];
     const recitation = isoDayOfWeek(date) === context.recitation_day;
-    const memo = recitation ? null : plan.memorization;
+    const preserved =
+      context.correction?.date === date ? context.correction.preserved : null;
+    const memo = recitation ? null : (preserved?.memo ?? plan.memorization);
     while (
       activityIndex < context.activities.length &&
       context.activities[activityIndex].day < date
@@ -260,6 +285,9 @@ function planPeriod(
     const row = saved?.day === date ? { ...saved } : emptyRow(date);
     // Carry the unfinished range, including an edited endpoint, into the next
     // memorization day. The two completion records belong to the current day.
+    if (preserved?.recent && row.recent_done) plan.recent = preserved.recent;
+    if (preserved?.rotating && row.rotating_done)
+      plan.rotating = preserved.rotating;
     const carriedEnd =
       memo &&
       previousRange?.memo_start === memo.start &&
@@ -456,7 +484,10 @@ export class StudentActivitiesUseCase {
   ) {
     const coverage = validatedCoverage(change.old, change.program);
     if (!coverage) invalid('تحقّق من حدود المقاطع وعدم تداخلها');
-    const hizbs = await this.hizbs.findAll();
+    const [hizbs, surahs] = await Promise.all([
+      this.hizbs.findAll(),
+      this.surahs.findAll(),
+    ]);
     return this.repository.transaction(userId, async (context, manager) => {
       const today = localDateInTimezone(now, context.timezone);
       if (
@@ -473,12 +504,36 @@ export class StudentActivitiesUseCase {
         isDeepStrictEqual(current.program, coverage.baseline)
       )
         return { progress: progress(context, hizbs, today) };
+      const { row, plan, memo, assignedEnd } = planForDate(
+        context,
+        today,
+        surahs,
+        hizbs,
+      );
+      const preserved: PreservedTasks = {};
+      if (row.recent_done) preserved.recent = plan.recent;
+      if (row.rotating_done) preserved.rotating = plan.rotating;
+      if (memo && (row.memo_done || row.memo_timing || row.tafsir_done)) {
+        preserved.memo = {
+          ...memo,
+          end: row.memo_end ?? assignedEnd ?? memo.end,
+        };
+        preserved.credited = row.memo_done;
+      } else if (row.memo_end !== null) {
+        // An unfinished custom endpoint belongs to the old assignment.
+        await this.repository.write(manager, context.membership_id, {
+          ...row,
+          memo_start: null,
+          memo_end: null,
+        });
+      }
       await this.repository.saveCorrection(
         manager,
         context.membership_id,
         today,
         coverage.old,
         coverage.baseline,
+        preserved,
       );
       const grid = progress({ ...coverage, activities: [] }, hizbs, today);
       await this.repository.syncCoverage(
@@ -533,7 +588,7 @@ export class StudentActivitiesUseCase {
       const today = localDateInTimezone(now, context.timezone);
       if (change && change.date !== today)
         invalid('يمكن تعديل أنشطة اليوم فقط');
-      const calculated = planForDate(context, today, surahs, hizbs);
+      let calculated = planForDate(context, today, surahs, hizbs);
       const { plan, memo, row, assignedEnd } = calculated;
       if (change) {
         const previousCredit = row.memo_done;
@@ -607,6 +662,26 @@ export class StudentActivitiesUseCase {
           .filter((a) => a.day !== today)
           .concat(row)
           .sort((a, b) => a.day.localeCompare(b.day));
+        const correction = context.corrections?.at(-1);
+        if (
+          correction?.date === today &&
+          correction.preserved &&
+          (change.activity === 'recent' || change.activity === 'rotating') &&
+          !change.completed &&
+          correction.preserved[change.activity]
+        ) {
+          // Once unchecked, any future completion applies to the new portion.
+          delete correction.preserved[change.activity];
+          await this.repository.saveCorrection(
+            manager,
+            context.membership_id,
+            today,
+            correction.old,
+            correction.baseline,
+            correction.preserved,
+          );
+          calculated = planForDate(context, today, surahs, hizbs);
+        }
         if (
           row.memo_done &&
           (!previousCredit || previousEnd !== row.memo_end)
@@ -614,6 +689,7 @@ export class StudentActivitiesUseCase {
           const snapshot = context.corrections?.at(-1);
           if (
             snapshot?.date === today &&
+            (!snapshot.preserved || snapshot.preserved.credited) &&
             row.memo_start !== null &&
             row.memo_end !== null
           ) {
@@ -628,6 +704,7 @@ export class StudentActivitiesUseCase {
               today,
               snapshot.old,
               snapshot.baseline,
+              snapshot.preserved,
             );
           }
           const ranges = currentCoverage(context, today).program;

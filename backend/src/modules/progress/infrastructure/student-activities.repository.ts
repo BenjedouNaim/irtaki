@@ -41,7 +41,7 @@ function parseRanges(value: string): OrdinalRange[] {
     Number(m[2]) - 1,
   ]);
 }
-export const correctionsSql = `SELECT COALESCE(jsonb_agg(jsonb_build_object('date',corrected_on::text,'revision',revision,'old',old_coverage::text,'baseline',program_coverage::text) ORDER BY corrected_on),'[]'::jsonb) FROM memorization_corrections WHERE membership_id=m.id`;
+export const correctionsSql = `SELECT COALESCE(jsonb_agg(jsonb_build_object('date',corrected_on::text,'revision',revision,'preserved',preserved_tasks,'old',old_coverage::text,'baseline',program_coverage::text) ORDER BY corrected_on),'[]'::jsonb) FROM memorization_corrections WHERE membership_id=m.id`;
 export type RawCorrection = Omit<Correction, 'old' | 'baseline'> & {
   old: string;
   baseline: string;
@@ -159,16 +159,17 @@ export class StudentActivitiesRepository {
     date: string,
     old: OrdinalRange[],
     program: OrdinalRange[],
+    preserved: Correction['preserved'],
   ) {
     const encode = (ranges: OrdinalRange[]) =>
       '{' +
       ranges.map(([a, b]) => '[' + a + ',' + (b + 1) + ')').join(',') +
       '}';
     await manager.query(
-      `INSERT INTO memorization_corrections(membership_id,corrected_on,revision,old_coverage,program_coverage)
-    VALUES ($1,$2,$3,$4,$5) ON CONFLICT(membership_id,corrected_on) DO UPDATE SET
-    revision=excluded.revision,old_coverage=excluded.old_coverage,program_coverage=excluded.program_coverage`,
-      [id, date, uuidv7(), encode(old), encode(program)],
+      `INSERT INTO memorization_corrections(membership_id,corrected_on,revision,old_coverage,program_coverage,preserved_tasks)
+    VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT(membership_id,corrected_on) DO UPDATE SET
+    revision=excluded.revision,old_coverage=excluded.old_coverage,program_coverage=excluded.program_coverage,preserved_tasks=excluded.preserved_tasks`,
+      [id, date, uuidv7(), encode(old), encode(program), preserved],
     );
   }
   // Keep the existing coverage projection coherent for staff and other readers.
