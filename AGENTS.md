@@ -6,11 +6,15 @@ If you (the agent) find this file inaccurate after a change you made, correct it
 
 ---
 
-## Approved student memorization corrections (2026-12-29)
+## Approved memorization corrections (2026-12-30)
 
 Students can edit both old and program memorization from التقدّم using the
 onboarding selectors. GET /me/activities returns the current ranges and a
-revision. Student-only PATCH /me/activities/coverage saves both sets together.
+revision. Student-only PATCH /me/activities/coverage saves both sets and
+the memorization direction together. Supervisors use the same editor from
+student progress via GET and PATCH /memberships/:id/activities/coverage for
+active students within their gender scope. Teachers remain read-only.
+Direction changes are dated with the correction to preserve earlier assignments.
 Progress and today's unfinished assignments update on save. The new revision
 cycle starts today. Preserve completed portions, recorded session times, earlier
 history, attendance and membership. Corrections saved under the earlier
@@ -149,7 +153,7 @@ Ayoub approved replacing student daily/weekly report submission with three
 independent current-day activities: memorization, recent revision, rotating
 revision. No submission, finalization, overdue reminders/penalties, time
 entry, repetition/tafsir checks, attendance entry or student history is in
-scope. Students can mark/unmark and edit today's memorization endpoint only;
+scope. Students can edit the current memorization portion as described below;
 previous dates are read-only. Recitation day hides memorization but revision
 continues. Teacher activity monitoring and attendance are deferred. Existing
 legacy staff reporting is not redesigned in this task. The student payment
@@ -160,7 +164,11 @@ Onboarding ends with a required `memorization_direction` (`forward` / `reverse`)
 and both computed next-range previews. Reverse means reverse **surah** order,
 never reverse ayahs within a surah. Suggested daily memorization is close to
 half a page, skips old and already-program memorization, stops before a covered
-ayah or surah boundary. Only its endpoint is editable. New coverage contributes
+ayah or surah boundary. Before completing الحفظ, students can choose a surah
+and both ayahs within one contiguous unmemorized portion. After الحفظ only
+the ending ayah is editable. Unfinished selections carry over, and suggestions
+continue after the last completed portion in the chosen surah order.
+New coverage contributes
 to revision beginning tomorrow. Current membership coverage is projected
 atomically from the onboarding baseline and recorded completed memorization.
 

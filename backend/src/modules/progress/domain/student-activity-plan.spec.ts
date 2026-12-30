@@ -60,6 +60,25 @@ describe('student activities', () => {
     expect(suggestion.start).toBe(falaq.ordinalOffset + 3);
     expect(suggestion.maxEnd).toBe(falaq.ordinalOffset + falaq.ayahCount);
   });
+  it.each(['forward', 'reverse'] as const)(
+    'continues a manual jump in %s order past covered surahs',
+    (direction) => {
+      const step = direction === 'forward' ? 1 : -1;
+      const selected = surahs[50],
+        skip = surahs[50 + step],
+        target = surahs[50 + step * 2];
+      const end = selected.ordinalOffset + selected.ayahCount;
+      expect(
+        suggestMemorization(
+          [[skip.ordinalOffset + 1, skip.ordinalOffset + skip.ayahCount]],
+          [[target.ordinalOffset + 1, target.ordinalOffset + 3]],
+          [{ day: '2026-12-30', range: [end - 1, end] }],
+          surahs,
+          direction,
+        )?.start,
+      ).toBe(target.ordinalOffset + 4);
+    },
+  );
   it('keeps discontinued portions disjoint, in Quran order and approximately balanced', () => {
     const ranges = [
       [10, 200],

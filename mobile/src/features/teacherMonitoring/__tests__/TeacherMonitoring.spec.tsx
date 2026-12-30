@@ -257,6 +257,7 @@ it('shows actual portions, opens an elapsed day, navigates weeks and reuses the 
   await screen.findByText('الأسبوع الحالي');
   fireEvent.press(screen.getByTestId('teacher-student-tabs-progress'));
   expect(await screen.findByTestId('student-progress-grid')).toBeTruthy();
+  expect(screen.queryByText('تعديل المحفوظ')).toBeNull();
 });
 
 it('shows all exact ranges and exposes no editable task controls', async () => {
@@ -301,3 +302,18 @@ it('lets a supervisor read a previous week without any attendance controls', asy
   expect(screen.queryByText('حفظ الحضور')).toBeNull();
   expect(api.saveTeacherAttendance).not.toHaveBeenCalled();
 });
+
+it.each(['Male', 'Female', 'Both'] as const)(
+  'offers the selected student editor for %s supervisors',
+  async (scope) => {
+    useAuthStore.getState().setSession('token', 'Supervisor', 's1', scope);
+    launch(<TeacherStudentScreen id="m" />);
+    await screen.findByTestId('teacher-day-2026-12-07');
+    fireEvent.press(screen.getByTestId('teacher-student-tabs-progress'));
+    fireEvent.press(await screen.findByText('تعديل المحفوظ'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/(app)/admin/edit-coverage',
+      params: { id: 'm', date: expect.any(String) },
+    });
+  },
+);

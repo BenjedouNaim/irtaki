@@ -37,9 +37,11 @@ import {
   OrdinalRange,
   pagesOf,
   planStudentDays,
+  memorizationAt,
 } from '../domain/student-activity-plan';
 import {
   ActivityRow,
+  type ActivityTarget,
   StudentActivitiesRepository,
   StudentActivityContext,
 } from '../infrastructure/student-activities.repository';
@@ -70,6 +72,8 @@ export interface ActivityChange {
   activity: (typeof STUDENT_ACTIVITY_KINDS)[number];
   completed?: boolean;
   end_ayah?: number;
+  surah?: number;
+  start_ayah?: number;
   timing?: SessionTiming;
   repetitions?: number;
 }
@@ -174,6 +178,9 @@ function editableCoverage(context: StudentActivityContext, today: string) {
     r.map(([start_ordinal, end_ordinal]) => ({ start_ordinal, end_ordinal }));
   const last = completedHistory(context).at(-1);
   return {
+    memorization_direction:
+      context.corrections?.filter((c) => c.date <= today).at(-1)?.direction ??
+      context.memorization_direction,
     old: intervals(old),
     program: intervals(program),
     revision: [
@@ -255,15 +262,17 @@ function planPeriod(
   surahs: SurahRecord[],
   hizbs: HizbBoundaryRecord[],
 ) {
+  const history = completedHistory(context);
   const plans = planStudentDays(
     {
       startDate: context.started_at,
       old: context.old,
       baseline: context.baseline,
-      history: completedHistory(context),
+      history,
       surahs,
       hizbs,
-      direction: context.memorization_direction,
+      direction:
+        context.correction?.direction ?? context.memorization_direction,
     },
     dates,
   );
@@ -274,7 +283,7 @@ function planPeriod(
     const recitation = isoDayOfWeek(date) === context.recitation_day;
     const preserved =
       context.correction?.date === date ? context.correction.preserved : null;
-    const memo = recitation ? null : (preserved?.memo ?? plan.memorization);
+    let memo = recitation ? null : (preserved?.memo ?? plan.memorization);
     while (
       activityIndex < context.activities.length &&
       context.activities[activityIndex].day < date
@@ -289,12 +298,31 @@ function planPeriod(
     if (preserved?.recent && row.recent_done) plan.recent = preserved.recent;
     if (preserved?.rotating && row.rotating_done)
       plan.rotating = preserved.rotating;
+    const assigned =
+      row.memo_start !== null
+        ? row
+        : previousRange?.memo_done
+          ? undefined
+          : previousRange;
+    // History and unfinished assignments must use the actual selection, not
+    // the automatic suggestion. Today's credit must not block its own range.
+    if (
+      !recitation &&
+      !preserved?.memo &&
+      assigned?.memo_start &&
+      assigned.memo_start !== memo?.start
+    ) {
+      const known = new Set(
+        expandRanges([
+          ...context.old,
+          ...context.baseline,
+          ...history.filter((h) => h.day < date).map((h) => h.range),
+        ]),
+      );
+      memo = memorizationAt(assigned.memo_start, surahs, known) ?? memo;
+    }
     const carriedEnd =
-      memo &&
-      previousRange?.memo_start === memo.start &&
-      !previousRange.memo_done
-        ? previousRange.memo_end
-        : null;
+      memo && assigned?.memo_start === memo.start ? assigned.memo_end : null;
     return {
       plan,
       recitation,
@@ -310,7 +338,20 @@ function planForDate(
   surahs: SurahRecord[],
   hizbs: HizbBoundaryRecord[],
 ) {
-  return planForDates(context, [date], surahs, hizbs)[0];
+  const result = planForDates(context, [date], surahs, hizbs)[0];
+  const correction = context.corrections?.at(-1);
+  if (result.memo && correction?.date === date && correction.preserved?.memo) {
+    // Corrections can introduce a new boundary for future endpoint edits.
+    // Keep the historical portion and its recorded times untouched.
+    const end = result.row.memo_end ?? result.memo.end;
+    const maxEnd = [...correction.old, ...correction.baseline].reduce(
+      (limit, [start, last]) =>
+        last > end ? Math.min(limit, Math.max(start - 1, end)) : limit,
+      result.memo.maxEnd,
+    );
+    result.memo = { ...result.memo, maxEnd };
+  }
+  return result;
 }
 export function describeDay(
   date: string,
@@ -497,11 +538,32 @@ export class StudentActivitiesUseCase {
     @Inject(HIZB_BOUNDARY_REPOSITORY)
     private readonly hizbs: IHizbBoundaryRepository,
   ) {}
+  async supervisedCoverage(
+    target: Exclude<ActivityTarget, string>,
+    requestedDate?: string,
+    now = new Date(),
+  ) {
+    return this.repository.read(target, (context) => {
+      const calendarDate = localDateInTimezone(now, context.timezone);
+      const date =
+        requestedDate === addDays(calendarDate, -1) &&
+        previousDayAvailable(context, calendarDate)
+          ? requestedDate
+          : calendarDate;
+      return {
+        date,
+        timezone: context.timezone,
+        full_name: context.full_name,
+        coverage: editableCoverage(context, date),
+      };
+    });
+  }
   async correct(
-    userId: string,
+    target: ActivityTarget,
     change: {
       old: Selection[];
       program: Selection[];
+      memorization_direction?: StudentActivityContext['memorization_direction'];
       revision: string;
       date?: string;
     },
@@ -513,7 +575,7 @@ export class StudentActivitiesUseCase {
       this.hizbs.findAll(),
       this.surahs.findAll(),
     ]);
-    return this.repository.transaction(userId, async (context, manager) => {
+    return this.repository.transaction(target, async (context, manager) => {
       const calendarDate = localDateInTimezone(now, context.timezone);
       const today = change.date ?? calendarDate;
       ensureDayOpen(context, today);
@@ -523,8 +585,9 @@ export class StudentActivitiesUseCase {
           !previousDayAvailable(context, calendarDate))
       )
         invalid('لا يمكن تعديل هذا الورد');
+      const editable = editableCoverage(context, today);
       if (
-        change.revision !== editableCoverage(context, today).revision ||
+        change.revision !== editable.revision ||
         (context.corrections?.at(-1)?.date ?? '') > today
       )
         throw new ConflictException({
@@ -532,10 +595,12 @@ export class StudentActivitiesUseCase {
           message: 'تغيّر المحفوظ. أعد فتح التعديل وحاول مجددا.',
         });
       const current = currentCoverage(context, today);
-      if (
+      const direction =
+        change.memorization_direction ?? editable.memorization_direction;
+      const sameCoverage =
         isDeepStrictEqual(current.old, coverage.old) &&
-        isDeepStrictEqual(current.program, coverage.baseline)
-      )
+        isDeepStrictEqual(current.program, coverage.baseline);
+      if (sameCoverage && direction === editable.memorization_direction)
         return { progress: progress(context, hizbs, today) };
       const { row, plan, memo, assignedEnd } = planForDate(
         context,
@@ -567,8 +632,10 @@ export class StudentActivitiesUseCase {
         coverage.old,
         coverage.baseline,
         preserved,
+        direction,
       );
       const grid = progress({ ...coverage, activities: [] }, hizbs, today);
+      if (sameCoverage) return { progress: grid };
       await this.repository.syncCoverage(
         manager,
         context.membership_id,
@@ -636,6 +703,17 @@ export class StudentActivitiesUseCase {
       let today =
         target === yesterday && previousAvailable ? yesterday : calendarDate;
       if (change) ensureDayOpen(context, today);
+      const custom =
+        change?.surah !== undefined || change?.start_ayah !== undefined;
+      if (
+        custom &&
+        (change?.activity !== 'memorization' ||
+          change.surah === undefined ||
+          change.start_ayah === undefined ||
+          change.end_ayah === undefined ||
+          change.timing !== undefined)
+      )
+        invalid('حدّد السورة وآية البداية والنهاية');
       if (change?.activity === 'advance') {
         if (
           today !== yesterday ||
@@ -660,7 +738,8 @@ export class StudentActivitiesUseCase {
         today = calendarDate;
       }
       let calculated = planForDate(context, today, surahs, hizbs);
-      const { plan, memo, row, assignedEnd } = calculated;
+      const { plan, row, assignedEnd } = calculated;
+      let memo = calculated.memo;
       if (change && change.activity !== 'advance') {
         const previousCredit = row.memo_done;
         const previousEnd = row.memo_end;
@@ -700,6 +779,42 @@ export class StudentActivitiesUseCase {
             }
           }
 
+          if (custom) {
+            if (row.memo_done || row.memo_timing)
+              invalid('لا يمكن تغيير بداية المقطع بعد إتمام الحفظ');
+            const chapter = surahs.find((s) => s.number === change.surah);
+            const first = change.start_ayah;
+            if (!chapter || !first || first < 1 || first > chapter.ayahCount)
+              invalid('آية البداية غير صالحة');
+            const current = currentCoverage(context, today);
+            const selected = memorizationAt(
+              chapter.ordinalOffset + first,
+              surahs,
+              new Set(expandRanges([...current.old, ...current.program])),
+            );
+            if (
+              !selected ||
+              change.end_ayah === undefined ||
+              change.end_ayah < first ||
+              chapter.ordinalOffset + change.end_ayah > selected.maxEnd
+            )
+              invalid('اختر مقطعًا غير محفوظ من سورة واحدة');
+            memo = selected;
+            calculated.memo = selected;
+            const correction = context.corrections?.at(-1);
+            if (correction?.date === today && correction.preserved?.memo) {
+              correction.preserved.memo = selected;
+              await this.repository.saveCorrection(
+                manager,
+                context.membership_id,
+                today,
+                correction.old,
+                correction.baseline,
+                correction.preserved,
+                correction.direction,
+              );
+            }
+          }
           const start = position(memo.start, surahs);
           const end =
             change.end_ayah === undefined
@@ -750,6 +865,7 @@ export class StudentActivitiesUseCase {
             correction.old,
             correction.baseline,
             correction.preserved,
+            correction.direction,
           );
           calculated = planForDate(context, today, surahs, hizbs);
         }
@@ -776,6 +892,7 @@ export class StudentActivitiesUseCase {
               snapshot.old,
               snapshot.baseline,
               snapshot.preserved,
+              snapshot.direction,
             );
           }
           const ranges = currentCoverage(context, today).program;

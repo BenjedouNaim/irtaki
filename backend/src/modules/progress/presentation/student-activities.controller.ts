@@ -37,7 +37,10 @@ class IntervalDto {
   @IsInt() start_ordinal!: number;
   @IsInt() end_ordinal!: number;
 }
-class CorrectionDto {
+export class CorrectionDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(['forward', 'reverse'])
+  memorization_direction?: 'forward' | 'reverse';
   @ValidateIf((_object, value) => value !== undefined)
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   date?: string;
@@ -75,6 +78,14 @@ class ActivityChangeDto {
   @IsInt()
   @Min(1)
   end_ayah?: number;
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  surah?: number;
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  start_ayah?: number;
 
   @ValidateIf((_object, value) => value !== undefined)
   @IsObject()

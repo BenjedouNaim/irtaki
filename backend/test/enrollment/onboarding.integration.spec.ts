@@ -360,7 +360,20 @@ describe('Onboarding — roster claim and registration', () => {
       old: change.old,
       program: change.program,
     });
-    expect(updated.memorization).toEqual(before.memorization);
+    // Ordinal 100 is now covered. Only the available endpoints change.
+    expect(updated.memorization).toEqual({
+      ...before.memorization,
+      max_end_ayah: 92,
+      page_estimates: before.memorization?.page_estimates.slice(
+        0,
+        93 - memorization.from.ayah,
+      ),
+    });
+    await patchActivity({
+      date,
+      activity: 'memorization',
+      end_ayah: 93,
+    }).expect(422);
     expect(updated.cycle.start_date).toBe(date);
     expect(updated.recent.ranges).not.toEqual(before.recent.ranges);
     const correctedWeek = (await history().expect(200)).body as History;
@@ -473,7 +486,7 @@ describe('Onboarding — roster claim and registration', () => {
         .post('/api/v1/onboarding/memorization-preview')
         .set('Authorization', `Bearer ${body.access_token}`)
         .send({ old_coverage: [], program_coverage: [] })
-        .expect(403);
+        .expect(person.email === 'teacher1@irtaki.tn' ? 403 : 200);
       if (person.email !== 'teacher1@irtaki.tn') {
         for (const path of [
           `/api/v1/groups/${groupId}/activities`,
@@ -1262,5 +1275,242 @@ describe('Onboarding — roster claim and registration', () => {
         new Date(date + 'T22:00:00+01:00'),
       ),
     ).rejects.toMatchObject({ status: 422 });
+  });
+  it('changes direction alone and retains it on later coverage edits from older clients', async () => {
+    const phone = '+21620123984';
+    await link(phone);
+    const user = await signIn();
+    await post(user.access_token, {
+      ...base,
+      phone_number: phone,
+      program_coverage: [],
+    }).expect(200);
+    const auth = 'Bearer ' + user.access_token;
+    const service = app.get(StudentActivitiesUseCase);
+    const read = () => service.execute(user.id);
+    const patch = (body: object) =>
+      http()
+        .patch('/api/v1/me/activities/coverage')
+        .set('Authorization', auth)
+        .send(body);
+    const initial = await read();
+    expect(initial.coverage.memorization_direction).toBe('forward');
+    expect(initial.memorization?.from.surah).toBe(2);
+    await http()
+      .post('/api/v1/onboarding/memorization-preview')
+      .set('Authorization', auth)
+      .send({ old_coverage: base.old_coverage, program_coverage: [] })
+      .expect(200);
+    await patch({
+      ...initial.coverage,
+      memorization_direction: 'invalid',
+    }).expect(422);
+    await patch({
+      ...initial.coverage,
+      memorization_direction: 'reverse',
+    }).expect(200);
+    const reversed = await read();
+    expect(reversed.coverage.memorization_direction).toBe('reverse');
+    expect(reversed.memorization?.from).toEqual({ surah: 114, ayah: 1 });
+    expect(reversed.progress).toEqual(initial.progress);
+    await patch(initial.coverage).expect(409);
+    await patch({
+      revision: reversed.coverage.revision,
+      old: [],
+      program: [],
+    }).expect(200);
+    const after = await read();
+    expect(after.coverage.memorization_direction).toBe('reverse');
+    await patch({
+      ...after.coverage,
+      memorization_direction: 'forward',
+    }).expect(200);
+    expect((await read()).memorization?.from.surah).toBe(2);
+    const tomorrow = new Date(addDays(initial.date, 1) + 'T12:00:00+01:00');
+    const next = await service.execute(user.id, undefined, tomorrow);
+    await service.correct(
+      user.id,
+      { ...next.coverage, memorization_direction: 'reverse' },
+      tomorrow,
+    );
+    const history = await service.history(user.id, 0);
+    expect(
+      history.days.find((d) => d.date === initial.date)?.activity?.memorization
+        ?.from.surah,
+    ).toBe(2);
+    expect(
+      (await service.execute(user.id, undefined, tomorrow)).coverage
+        .memorization_direction,
+    ).toBe('reverse');
+  });
+  it('limits coverage reads and writes to supervisors in scope and detects concurrent student edits', async () => {
+    const phone = '+21620123983';
+    await link(phone);
+    const student = await signIn();
+    await post(student.access_token, { ...base, phone_number: phone }).expect(
+      200,
+    );
+    const [member] = await db.query<Array<{ id: string }>>(
+      'SELECT id FROM memberships WHERE user_id=$1',
+      [student.id],
+    );
+    const path = '/api/v1/memberships/' + member.id + '/activities/coverage';
+    const teacher = (await signInFixture(app, 'teacher1@irtaki.tn')).body;
+    const both = (await signInFixture(app, 'admin@irtaki.tn')).body;
+    const scoped = await signIn();
+    const get = (token: string) =>
+      http()
+        .get(path)
+        .set('Authorization', 'Bearer ' + token);
+    const save = (token: string, body: object) =>
+      http()
+        .patch(path)
+        .set('Authorization', 'Bearer ' + token)
+        .send(body);
+    const setScope = (scope: string) =>
+      db.query(
+        "UPDATE users SET role='Supervisor',supervisor_scope=$2 WHERE id=$1",
+        [scoped.id, scope],
+      );
+    await setScope('Male');
+    const first = (await get(scoped.access_token).expect(200)).body as {
+      date: string;
+      coverage: Activities['coverage'];
+    };
+    const change = {
+      ...first.coverage,
+      date: first.date,
+      memorization_direction: 'reverse',
+    };
+    for (const denied of [teacher, student]) {
+      await get(denied.access_token).expect(403);
+      await save(denied.access_token, change).expect(403);
+    }
+    await setScope('Female');
+    await get(scoped.access_token).expect(403);
+    await save(scoped.access_token, change).expect(403);
+    await setScope('Male');
+    await save(scoped.access_token, change).expect(200);
+    const service = app.get(StudentActivitiesUseCase);
+    expect(
+      (await service.execute(student.id)).coverage.memorization_direction,
+    ).toBe('reverse');
+    await save(both.access_token, change).expect(409);
+    const second = (await get(both.access_token).expect(200))
+      .body as typeof first;
+    await save(both.access_token, {
+      ...second.coverage,
+      date: second.date,
+      program: [],
+    }).expect(200);
+    expect((await service.execute(student.id)).coverage.program).toEqual([]);
+    await save(scoped.access_token, {
+      ...second.coverage,
+      date: second.date,
+    }).expect(409);
+  });
+  it('restores a custom portion, locks its start at hifdh and continues after its actual end', async () => {
+    const phone = '+21620123982';
+    await link(phone);
+    const user = await signIn();
+    await post(user.access_token, {
+      ...base,
+      phone_number: phone,
+      old_coverage: [
+        ...base.old_coverage,
+        { from: { surah: 3, ayah: 56 }, to: { surah: 3, ayah: 57 } },
+      ],
+    }).expect(200);
+    const service = app.get(StudentActivitiesUseCase);
+    const { date } = await service.execute(user.id);
+    const patch = (body: object) =>
+      http()
+        .patch('/api/v1/me/activities')
+        .set('Authorization', 'Bearer ' + user.access_token)
+        .send({ date, activity: 'memorization', ...body });
+    const custom = { surah: 3, start_ayah: 50, end_ayah: 55 };
+    for (const fields of [
+      { surah: 3, end_ayah: 55 },
+      { ...custom, surah: 115 },
+      { ...custom, start_ayah: 0 },
+      { ...custom, end_ayah: 56 },
+      { ...custom, end_ayah: 58 },
+      { ...custom, start_ayah: 56, end_ayah: 58 },
+      { ...custom, end_ayah: 49 },
+      { ...custom, surah: 114 },
+      { surah: 2, start_ayah: 23, end_ayah: 25 },
+      { ...custom, activity: 'recent', completed: true },
+    ])
+      await patch(fields).expect(422);
+    await patch(custom)
+      .expect(200)
+      .expect((r) =>
+        expect(
+          (r.body as Activities).memorization?.page_estimates,
+        ).toHaveLength(6),
+      )
+      .expect((r) =>
+        expect((r.body as Activities).memorization).toMatchObject({
+          from: { surah: 3, ayah: 50 },
+          to: { surah: 3, ayah: 55 },
+          max_end_ayah: 55,
+        }),
+      );
+    const expected = {
+      from: { surah: 3, ayah: 50 },
+      to: { surah: 3, ayah: 55 },
+    };
+    expect((await service.execute(user.id)).memorization).toMatchObject(
+      expected,
+    );
+    const future = async () => {
+      for (let offset = 1; offset <= 3; offset++) {
+        const plan = await service.execute(
+          user.id,
+          undefined,
+          new Date(addDays(date, offset) + 'T12:00:00+01:00'),
+        );
+        if (!plan.recitation) return plan.memorization;
+      }
+    };
+    expect(await future()).toMatchObject(expected);
+    // Cross a full week without recording any more work, including recitation day.
+    const later = await service.execute(
+      user.id,
+      undefined,
+      new Date(addDays(date, 7) + 'T12:00:00+01:00'),
+    );
+    expect(later.memorization).toMatchObject(expected);
+    const now = new Date(date + 'T20:00:00+01:00');
+    const timing = {
+      started_at: date + 'T10:00:00+01:00',
+      ended_at: date + 'T10:30:00+01:00',
+      duration_seconds: 1800,
+    };
+    await service.execute(
+      user.id,
+      { date, activity: 'memorization', timing },
+      now,
+    );
+    expect(await future()).toMatchObject({
+      ...expected,
+      hifdh: { completed: false },
+      repetition: { completed: false },
+    });
+    await patch({ ...custom, start_ayah: 51 }).expect(422);
+    await patch({ end_ayah: 54 }).expect(200);
+    await patch({ end_ayah: 56 }).expect(422);
+    await service.execute(
+      user.id,
+      { date, activity: 'repetition', timing, repetitions: 50 },
+      now,
+    );
+    await patch({ ...custom, surah: 4 }).expect(422);
+    await patch({ end_ayah: 55 }).expect(200);
+    expect(
+      (await service.history(user.id, 0, now)).days.find((d) => d.date === date)
+        ?.activity?.memorization,
+    ).toMatchObject({ ...expected, completed: true });
+    expect((await future())?.from).toEqual({ surah: 3, ayah: 58 });
   });
 });

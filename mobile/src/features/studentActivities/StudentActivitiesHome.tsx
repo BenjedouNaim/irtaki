@@ -1,3 +1,4 @@
+import { EditMemorization } from './EditMemorization';
 import React, { useState } from 'react';
 import { Button, ConfirmationDialog } from '@/shared/components';
 import { useThemeColors } from '@/shared/theme/colors';
@@ -33,7 +34,6 @@ import { MemorizationTaskRows } from './memorization-task-rows';
 import { tafsirReaderUrl } from './tafsir-reader';
 import { dailyWhatsAppMessage } from './whatsapp-summary';
 import {
-  EditMemorization,
   RevisionDetails,
   rangeText,
   segmentLabel,
@@ -135,6 +135,12 @@ export function StudentActivitiesHome() {
     memo: MemorizationPortion;
   } | null>(null);
   const data = query.data;
+  const hasTimer = useSessionDraft(
+    (s) =>
+      s.draft?.kind === 'memorization' &&
+      s.draft.date === data?.date &&
+      s.draft.userId === me.data?.id,
+  );
   const colors = useThemeColors();
   const { width, fontScale } = useWindowDimensions();
   const compactShare = width / fontScale < 380;
@@ -415,14 +421,25 @@ export function StudentActivitiesHome() {
       {memoEdit && memoEdit.date === data.date && !expired && (
         <EditMemorization
           memo={memoEdit.memo}
+          coverage={data.coverage}
+          hasTimer={hasTimer}
           surahs={names}
           onClose={() => setMemoEdit(null)}
-          onSave={async (end) => {
+          onSave={async (end, from) => {
             await mutation.mutateAsync({
               date: memoEdit.date,
               activity: 'memorization',
               end_ayah: end,
+              ...(from && { surah: from.surah, start_ayah: from.ayah }),
             });
+            const store = useSessionDraft.getState();
+            if (
+              from &&
+              store.draft?.date === memoEdit.date &&
+              store.draft.kind === 'memorization' &&
+              store.draft.userId === me.data?.id
+            )
+              store.clear();
           }}
         />
       )}
