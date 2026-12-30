@@ -8,6 +8,7 @@ import {
   waitFor,
 } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useSessionDraft } from '@/features/studentActivities/session-draft';
 import { StudentTabs } from '../StudentTabs';
 import StudentActivityDayRoute from '@/app/(app)/student/activity-day';
 import { RevisionCycleScreen } from '@/features/studentActivities/RevisionCycleScreen';
@@ -469,6 +470,78 @@ describe('Student daily activities', () => {
     expect(screen.getByText('أكثر من 45 حزبًا')).toBeTruthy();
     fireEvent.press(screen.getByText('فهمت'));
     expect(screen.queryByText('أكثر من 45 حزبًا')).toBeNull();
+  });
+  it('chooses a surah and start, disallows covered verses and saves the whole range', async () => {
+    jest.mocked(quranApi.listSurahs).mockResolvedValue([
+      { number: 1, name_ar: 'الفاتحة', ayah_count: 7, ordinal_offset: 0 },
+      { number: 2, name_ar: 'البقرة', ayah_count: 285, ordinal_offset: 7 },
+      { number: 3, name_ar: 'آل عمران', ayah_count: 200, ordinal_offset: 292 },
+    ]);
+    const coverage = {
+      revision: 'r',
+      old: [{ start_ordinal: 1, end_ordinal: 7 }],
+      program: [{ start_ordinal: 348, end_ordinal: 349 }],
+    };
+    jest
+      .mocked(activities.getStudentActivities)
+      .mockResolvedValue({ ...data, coverage });
+    jest.mocked(activities.updateStudentActivity).mockResolvedValue({
+      ...data,
+      coverage,
+      memorization: {
+        ...data.memorization!,
+        from: { surah: 3, ayah: 50 },
+        to: { surah: 3, ayah: 55 },
+      },
+    });
+    useSessionDraft
+      .getState()
+      .start(
+        { userId: 'u1', kind: 'memorization', date: data.date },
+        Date.now(),
+      );
+    launch();
+    fireEvent.press(await screen.findByText('تعديل'));
+    fireEvent.press(screen.getByTestId('memo-surah'));
+    expect(screen.queryByTestId('surah-row-1')).toBeNull();
+    fireEvent.press(screen.getByTestId('surah-row-3'));
+    const start = screen.getByLabelText('أول آية'),
+      end = screen.getByLabelText('آخر آية');
+    const confirm = screen.getByRole('button', { name: 'تأكيد' });
+    fireEvent.changeText(start, '56');
+    expect(confirm).toBeDisabled();
+    fireEvent.changeText(start, '50');
+    fireEvent.changeText(end, '58');
+    expect(confirm).toBeDisabled();
+    fireEvent.changeText(end, '55');
+    expect(screen.getByText(/سيُصفّر مؤقّت الحفظ/)).toBeTruthy();
+    fireEvent.press(confirm);
+    await waitFor(() =>
+      expect(activities.updateStudentActivity).toHaveBeenCalledWith({
+        date: data.date,
+        activity: 'memorization',
+        surah: 3,
+        start_ayah: 50,
+        end_ayah: 55,
+      }),
+    );
+    await screen.findByText('من الآية 50 إلى الآية 55');
+    expect(useSessionDraft.getState().draft).toBeNull();
+  });
+  it('locks the starting position once hifdh is complete', async () => {
+    jest.mocked(activities.getStudentActivities).mockResolvedValue({
+      ...data,
+      coverage: { old: [], program: [], revision: 'r' },
+      memorization: {
+        ...data.memorization!,
+        hifdh: { completed: true, timing: null },
+      },
+    });
+    launch();
+    fireEvent.press(await screen.findByText('تعديل'));
+    expect(screen.queryByTestId('memo-surah')).toBeNull();
+    expect(screen.queryByLabelText('أول آية')).toBeNull();
+    expect(screen.getByLabelText('آخر آية')).toBeEnabled();
   });
   it('edits only the memorization endpoint and rejects invalid boundaries', async () => {
     const memo = {

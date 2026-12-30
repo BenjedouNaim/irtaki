@@ -452,6 +452,27 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
         ).toBe(0),
     },
     {
+      id: 'PATCH /memberships/:id/activities/coverage',
+      method: 'patch',
+      route: 'PATCH /memberships/:id/activities/coverage',
+      outcome: 'rejected-by-allow-list',
+      injected: { membership_id: 'unexpected' },
+      prepare: () =>
+        Promise.resolve({
+          path: `/api/v1/memberships/${uuidv7()}/activities/coverage`,
+          body: { revision: 'draft', old: [], program: [] },
+          token: admin.accessToken,
+          context: { callerId: student.userId },
+        }),
+      assertNotApplied: async (prepared) =>
+        expect(
+          await countRows(
+            'SELECT count(*) FROM memorization_corrections a JOIN memberships m ON m.id=a.membership_id WHERE m.user_id=$1',
+            [prepared.context.callerId],
+          ),
+        ).toBe(0),
+    },
+    {
       id: 'PUT /groups/{id}/attendance',
       method: 'put',
       route: 'PUT /groups/:id/attendance',

@@ -1,3 +1,4 @@
+import type { SupervisorScope } from '../../identity/domain/user-role.enum';
 import type { Correction } from '../domain/memorization-correction';
 import { readWeeklyAttendance } from './weekly-attendance';
 import {
@@ -24,7 +25,10 @@ export interface ActivityRow {
   recent_done: boolean;
   rotating_done: boolean;
 }
+export type ActivityTarget =
+  string | { membershipId: string; scope: SupervisorScope };
 export interface StudentActivityContext {
+  full_name?: string;
   membership_id: string;
   started_at: string;
   advanced_through?: string | null;
@@ -42,7 +46,7 @@ function parseRanges(value: string): OrdinalRange[] {
     Number(m[2]) - 1,
   ]);
 }
-export const correctionsSql = `SELECT COALESCE(jsonb_agg(jsonb_build_object('date',corrected_on::text,'revision',revision,'preserved',preserved_tasks,'old',old_coverage::text,'baseline',program_coverage::text) ORDER BY corrected_on),'[]'::jsonb) FROM memorization_corrections WHERE membership_id=m.id`;
+export const correctionsSql = `SELECT COALESCE(jsonb_agg(jsonb_build_object('direction',memorization_direction,'date',corrected_on::text,'revision',revision,'preserved',preserved_tasks,'old',old_coverage::text,'baseline',program_coverage::text) ORDER BY corrected_on),'[]'::jsonb) FROM memorization_corrections WHERE membership_id=m.id`;
 export type RawCorrection = Omit<Correction, 'old' | 'baseline'> & {
   old: string;
   baseline: string;
@@ -58,28 +62,33 @@ export function parseCorrections(rows: RawCorrection[]) {
 export class StudentActivitiesRepository {
   constructor(private readonly dataSource: DataSource) {}
   async transaction<T>(
-    userId: string,
+    target: ActivityTarget,
     run: (
       context: StudentActivityContext,
       manager: EntityManager,
     ) => Promise<T>,
   ): Promise<T> {
     return this.dataSource.transaction(async (manager) =>
-      run(await this.context(manager, userId, true), manager),
+      run(await this.context(manager, target, true), manager),
     );
   }
   async read<T>(
-    userId: string,
+    target: ActivityTarget,
     run: (
       context: StudentActivityContext,
       manager: EntityManager,
-    ) => Promise<T>,
+    ) => Promise<T> | T,
   ): Promise<T> {
     return this.dataSource.transaction('REPEATABLE READ', async (manager) =>
-      run(await this.context(manager, userId, false), manager),
+      run(await this.context(manager, target, false), manager),
     );
   }
-  private async context(manager: EntityManager, userId: string, lock: boolean) {
+  private async context(
+    manager: EntityManager,
+    target: ActivityTarget,
+    lock: boolean,
+  ) {
+    const self = typeof target === 'string';
     const [row] = await manager.query<
       Array<
         Omit<StudentActivityContext, 'old' | 'baseline' | 'activities'> & {
@@ -89,13 +98,17 @@ export class StudentActivitiesRepository {
         }
       >
     >(
-      `SELECT m.id AS membership_id,m.started_at::text,m.advanced_through::text,u.timezone,g.recitation_day,g.lifecycle_state,
+      `SELECT m.id AS membership_id,COALESCE(u.full_name,concat_ws(' ',o.first_name,o.last_name)) AS full_name,m.started_at::text,m.advanced_through::text,u.timezone,g.recitation_day,g.lifecycle_state,
          o.memorization_direction,o.old_coverage::text,o.program_coverage::text
          FROM memberships m JOIN users u ON u.id=m.user_id JOIN groups g ON g.id=m.group_id
          JOIN onboarding_registrations o ON o.membership_id=m.id
-         WHERE m.user_id=$1 AND m.state='Active'
+         WHERE m.state='Active' AND ${
+           self
+             ? 'm.user_id=$1'
+             : `m.id=$1 AND u.role='Student' AND ($2::text='Both' OR (g.gender=$2 AND u.gender=$2))`
+         }
          ${lock ? 'FOR UPDATE OF m FOR SHARE OF g' : ''}`,
-      [userId],
+      self ? [target] : [target.membershipId, target.scope],
     );
     if (!row || row.lifecycle_state !== 'Active')
       throw new ForbiddenException({
@@ -167,16 +180,17 @@ export class StudentActivitiesRepository {
     old: OrdinalRange[],
     program: OrdinalRange[],
     preserved: Correction['preserved'],
+    direction: Correction['direction'],
   ) {
     const encode = (ranges: OrdinalRange[]) =>
       '{' +
       ranges.map(([a, b]) => '[' + a + ',' + (b + 1) + ')').join(',') +
       '}';
     await manager.query(
-      `INSERT INTO memorization_corrections(membership_id,corrected_on,revision,old_coverage,program_coverage,preserved_tasks)
-    VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT(membership_id,corrected_on) DO UPDATE SET
-    revision=excluded.revision,old_coverage=excluded.old_coverage,program_coverage=excluded.program_coverage,preserved_tasks=excluded.preserved_tasks`,
-      [id, date, uuidv7(), encode(old), encode(program), preserved],
+      `INSERT INTO memorization_corrections(membership_id,corrected_on,revision,old_coverage,program_coverage,preserved_tasks,memorization_direction)
+    VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(membership_id,corrected_on) DO UPDATE SET
+    revision=excluded.revision,old_coverage=excluded.old_coverage,program_coverage=excluded.program_coverage,preserved_tasks=excluded.preserved_tasks,memorization_direction=excluded.memorization_direction`,
+      [id, date, uuidv7(), encode(old), encode(program), preserved, direction],
     );
   }
   // Keep the existing coverage projection coherent for staff and other readers.

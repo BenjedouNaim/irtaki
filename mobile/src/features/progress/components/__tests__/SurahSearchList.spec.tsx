@@ -6,7 +6,7 @@ import { SurahDto } from '../../../../shared/api/quran.client';
 const mockSurahs: SurahDto[] = [
   { number: 1, name_ar: 'الفاتحة', ayah_count: 7, ordinal_offset: 0 },
   { number: 2, name_ar: 'البقرة', ayah_count: 286, ordinal_offset: 7 },
-  { number: 3, name_ar: 'آل عمران', ayah_count: 200, ordinal_offset: 293 },
+  { number: 3, name_ar: 'آل عِمران', ayah_count: 200, ordinal_offset: 293 },
   { number: 112, name_ar: 'الإخلاص', ayah_count: 4, ordinal_offset: 6200 },
   { number: 113, name_ar: 'الفلق', ayah_count: 5, ordinal_offset: 6204 },
   { number: 114, name_ar: 'الناس', ayah_count: 6, ordinal_offset: 6208 },
@@ -33,7 +33,7 @@ describe('SurahSearchList Component', () => {
 
     expect(screen.getByText('الفاتحة')).toBeTruthy();
     expect(screen.getByText('البقرة')).toBeTruthy();
-    expect(screen.getByText('آل عمران')).toBeTruthy();
+    expect(screen.getByText('آل عِمران')).toBeTruthy();
 
     const row1 = screen.getByTestId('surah-row-1');
     const row2 = screen.getByTestId('surah-row-2');
@@ -53,7 +53,7 @@ describe('SurahSearchList Component', () => {
     const input = screen.getByTestId('surah-list-search-input');
     fireEvent.changeText(input, 'عمران');
 
-    expect(screen.getByText('آل عمران')).toBeTruthy();
+    expect(screen.getByText('آل عِمران')).toBeTruthy();
     expect(screen.queryByText('الفاتحة')).toBeNull();
     expect(screen.queryByText('البقرة')).toBeNull();
   });

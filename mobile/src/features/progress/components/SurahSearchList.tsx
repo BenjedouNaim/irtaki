@@ -1,3 +1,4 @@
+import { normalizeSearch } from './normalizeSearch';
 import React, { useState, useMemo, useCallback } from 'react';
 import { View, Text, TextInput, FlatList, Pressable } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -31,14 +32,14 @@ export function SurahSearchList({
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredSurahs = useMemo(() => {
-    const trimmed = searchQuery.trim();
+    const trimmed = normalizeSearch(searchQuery);
     if (!trimmed) {
       // Must maintain mushaf order (ascending by number, never alphabetical)
       return [...surahs].sort((a, b) => a.number - b.number);
     }
 
     return surahs.filter((surah) => {
-      const nameMatches = surah.name_ar.includes(trimmed);
+      const nameMatches = normalizeSearch(surah.name_ar).includes(trimmed);
       const numberMatches =
         String(surah.number).startsWith(trimmed) ||
         String(surah.number) === trimmed;

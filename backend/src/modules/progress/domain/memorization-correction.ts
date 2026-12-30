@@ -2,6 +2,7 @@ import {
   compactRanges,
   expandRanges,
   type OrdinalRange,
+  type MemorizationDirection,
   type MemorizationSuggestion,
 } from './student-activity-plan';
 
@@ -12,6 +13,7 @@ export interface PreservedTasks {
   rotating?: OrdinalRange[];
 }
 export interface Correction {
+  direction?: MemorizationDirection | null;
   preserved?: PreservedTasks | null;
   date: string;
   revision: string;

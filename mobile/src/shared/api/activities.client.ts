@@ -29,6 +29,7 @@ export interface MemorizationPortion extends MemorizationRange {
   completed: boolean;
 }
 export interface EditableCoverage {
+  memorization_direction?: 'forward' | 'reverse';
   date?: string;
   old: { start_ordinal: number; end_ordinal: number }[];
   program: EditableCoverage['old'];
@@ -37,6 +38,25 @@ export interface EditableCoverage {
 export const correctCoverage = (change: EditableCoverage) =>
   apiClient.patch<{ progress: StudentActivities['progress'] }>(
     '/me/activities/coverage',
+    change,
+  );
+export interface SupervisedCoverage {
+  date: string;
+  timezone: string;
+  full_name: string;
+  coverage: EditableCoverage;
+}
+export const getSupervisedCoverage = (membershipId: string, date: string) =>
+  apiClient.get<SupervisedCoverage>(
+    `/memberships/${membershipId}/activities/coverage`,
+    { params: { date } },
+  );
+export const correctSupervisedCoverage = (
+  membershipId: string,
+  change: EditableCoverage,
+) =>
+  apiClient.patch<{ progress: StudentActivities['progress'] }>(
+    `/memberships/${membershipId}/activities/coverage`,
     change,
   );
 export interface StudentActivities {
@@ -92,6 +112,8 @@ export interface StudentActivityWeek extends ActivityWeek {
   attendance: boolean | null;
 }
 export interface ActivityChange {
+  surah?: number;
+  start_ayah?: number;
   date: string;
   activity: ActivityKind | SessionKind | 'tafsir' | 'advance';
   timing?: SessionTiming;

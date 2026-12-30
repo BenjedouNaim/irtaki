@@ -70,6 +70,7 @@ export class OnboardingController {
     return this.onboarding.checkPhone(dto.phone_number);
   }
 
+  @Roles(UserRole.User, UserRole.Student, UserRole.Supervisor)
   @Post('memorization-preview')
   @HttpCode(HttpStatus.OK)
   preview(@Body() dto: PreviewMemorizationDto) {

@@ -1,20 +1,13 @@
-import React, { useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import React from 'react';
+import { ScrollView, Text, View } from 'react-native';
 import { ModalSheet } from '@/shared/components/ModalSheet';
 import { Button } from '@/shared/components/Button';
-import { Banner } from '@/shared/components/Banner';
-import { RepeatControl } from '@/features/progress/components/AyahRangePickerSheet';
-import { useThemeColors } from '@/shared/theme/colors';
 import { typography } from '@/shared/theme/typography';
 import { arabicText } from '@/shared/theme/arabicText';
 import { rowStart } from '@/shared/theme/rtl';
 import { formatArabicCount } from '@/shared/utils/format';
-import type {
-  RevisionPortion,
-  MemorizationPortion,
-} from '@/shared/api/activities.client';
+import type { RevisionPortion } from '@/shared/api/activities.client';
 import type { SurahDto } from '@/shared/api/quran.client';
-import { memorizationRangePageLabel } from './activity-pages';
 export const surahName = (surahs: readonly SurahDto[], n: number) =>
   surahs.find((s) => s.number === n)?.name_ar ?? String(n);
 export const segmentLabel = (count: number) =>
@@ -174,136 +167,6 @@ export function RevisionHelp({ onClose }: { onClose: () => void }) {
         </Text>
       </ScrollView>
       <Button label="فهمت" onPress={onClose} />
-    </ModalSheet>
-  );
-}
-function MemoEditor({
-  memo,
-  surahs,
-  onSave,
-  onClose,
-}: {
-  memo: MemorizationPortion;
-  surahs: readonly SurahDto[];
-  onSave: (end: number) => Promise<void>;
-  onClose: () => void;
-}) {
-  const colors = useThemeColors(),
-    [value, setValue] = useState(String(memo.to.ayah)),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(false);
-  const n = Number(value),
-    valid =
-      /^\d+$/.test(value) && n >= memo.from.ayah && n <= memo.max_end_ayah;
-  const pageEstimate = valid && memorizationRangePageLabel(memo, n);
-  const step = (delta: number) =>
-    setValue((current) =>
-      String(
-        Math.min(
-          memo.max_end_ayah,
-          Math.max(memo.from.ayah, (Number(current) || memo.from.ayah) + delta),
-        ),
-      ),
-    );
-  return (
-    <View className="gap-4">
-      <Text
-        className={`${typography.headingLg} text-fg dark:text-fg-dark text-center`}
-      >
-        سورة {surahName(surahs, memo.from.surah)}
-      </Text>
-      <View
-        className={`${rowStart} rounded-lg border border-line dark:border-line-dark p-3 items-center gap-2`}
-      >
-        <View className="flex-1 items-center gap-2">
-          <Text className={`${typography.bodyMd} text-fg dark:text-fg-dark`}>
-            من الآية
-          </Text>
-          <Text className={`${typography.headingXl} text-fg dark:text-fg-dark`}>
-            {memo.from.ayah}
-          </Text>
-        </View>
-        <View className="self-stretch w-px bg-line dark:bg-line-dark" />
-        <View className="flex-[2] items-center gap-2">
-          <Text className={`${typography.bodyMd} text-fg dark:text-fg-dark`}>
-            إلى الآية
-          </Text>
-          <View className={`${rowStart} items-center gap-1 w-full`}>
-            <RepeatControl
-              delta={-1}
-              disabled={busy || n <= memo.from.ayah}
-              onStep={step}
-            />
-            <TextInput
-              value={value}
-              onChangeText={(v) => setValue(v.replace(/[^0-9]/g, ''))}
-              className="flex-1 min-w-0 border border-line dark:border-line-dark rounded-md bg-surface dark:bg-surface-dark text-fg dark:text-fg-dark text-center h-12"
-              style={{
-                fontSize: 20,
-                writingDirection: 'ltr',
-                includeFontPadding: false,
-                color: colors.textPrimary,
-              }}
-              keyboardType="number-pad"
-              editable={!busy}
-              maxLength={3}
-              accessibilityLabel="آخر آية"
-            />
-            <RepeatControl
-              delta={1}
-              disabled={busy || n >= memo.max_end_ayah}
-              onStep={step}
-            />
-          </View>
-        </View>
-      </View>
-      {pageEstimate && (
-        <Text
-          className={`${typography.bodySm} text-center text-fg-secondary dark:text-fg-secondary-dark`}
-        >
-          {pageEstimate}
-        </Text>
-      )}
-      {error && (
-        <Banner
-          tone="error"
-          message="تعذر حفظ التعديل، يرجى المحاولة مرة أخرى"
-        />
-      )}
-      <Button
-        label="تأكيد"
-        disabled={!valid}
-        loading={busy}
-        onPress={() => {
-          setBusy(true);
-          setError(false);
-          void onSave(n)
-            .then(onClose, () => setError(true))
-            .finally(() => setBusy(false));
-        }}
-      />
-    </View>
-  );
-}
-export function EditMemorization({
-  memo,
-  surahs,
-  onClose,
-  onSave,
-}: {
-  memo: MemorizationPortion;
-  surahs: readonly SurahDto[];
-  onClose: () => void;
-  onSave: (end: number) => Promise<void>;
-}) {
-  return (
-    <ModalSheet visible title="تعديل ورد الحفظ" onClose={onClose}>
-      <MemoEditor
-        memo={memo}
-        surahs={surahs}
-        onClose={onClose}
-        onSave={onSave}
-      />
     </ModalSheet>
   );
 }

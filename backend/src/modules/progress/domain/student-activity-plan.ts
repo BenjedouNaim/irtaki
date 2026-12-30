@@ -127,9 +127,18 @@ export function suggestMemorization(
     order.slice(next).find((n) => !known.has(n)) ??
     order.slice(0, next).find((n) => !known.has(n));
   if (start === undefined) return null;
+  return memorizationAt(start, surahs, known);
+}
+
+export function memorizationAt(
+  start: number,
+  surahs: readonly SurahOrdinalInfo[],
+  known: ReadonlySet<number>,
+): MemorizationSuggestion | null {
   const surah = surahs.find(
     (s) => start > s.ordinalOffset && start <= s.ordinalOffset + s.ayahCount,
-  )!;
+  );
+  if (!surah || !Number.isInteger(start) || known.has(start)) return null;
   let maxEnd = start;
   while (
     maxEnd < surah.ordinalOffset + surah.ayahCount &&

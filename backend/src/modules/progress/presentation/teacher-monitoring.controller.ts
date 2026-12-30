@@ -9,6 +9,7 @@ import {
   DefaultValuePipe,
   ParseIntPipe,
   Put,
+  Patch,
 } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import {
@@ -26,6 +27,8 @@ import {
   UserRole,
   type SupervisorScope,
 } from '../../identity/domain/user-role.enum';
+import { StudentActivitiesUseCase } from '../application/student-activities.use-case';
+import { CorrectionDto } from './student-activities.controller';
 import { TeacherMonitoringUseCase } from '../application/teacher-monitoring.use-case';
 interface AuthRequest extends Request {
   user: { id: string; role: UserRole; supervisorScope?: SupervisorScope };
@@ -66,7 +69,33 @@ function uuid(id: string) {
 @Controller()
 @Roles(UserRole.Teacher, UserRole.Supervisor)
 export class TeacherMonitoringController {
-  constructor(private readonly monitoring: TeacherMonitoringUseCase) {}
+  constructor(
+    private readonly monitoring: TeacherMonitoringUseCase,
+    private readonly activities: StudentActivitiesUseCase,
+  ) {}
+  private target(req: AuthRequest, id: string) {
+    const supervisor = viewer(req);
+    if (typeof supervisor === 'string') throw new NotFoundException();
+    return { ...supervisor, membershipId: uuid(id) };
+  }
+  @Roles(UserRole.Supervisor)
+  @Get('memberships/:id/activities/coverage')
+  coverage(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Query('date') date?: string,
+  ) {
+    return this.activities.supervisedCoverage(this.target(req, id), date);
+  }
+  @Roles(UserRole.Supervisor)
+  @Patch('memberships/:id/activities/coverage')
+  correctCoverage(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() dto: CorrectionDto,
+  ) {
+    return this.activities.correct(this.target(req, id), dto);
+  }
   @Get('groups/:id/activities') group(
     @Req() req: AuthRequest,
     @Param('id') id: string,

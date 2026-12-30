@@ -1,3 +1,4 @@
+import { normalizeSearch } from './normalizeSearch';
 import { arabicText } from '@/shared/theme/arabicText';
 import React, { useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
@@ -106,12 +107,6 @@ export function AyahRangePickerSheet({
   const reversed = Boolean(from && to && ordinal(from) > ordinal(to));
   const rangeError =
     from && to && !reversed ? validateRange?.({ from, to }) : null;
-  const normalizeSearch = (value: string) =>
-    value
-      .trim()
-      .normalize('NFD')
-      .replace(/[\u064B-\u065F\u0670]/g, '')
-      .replace(/[أإآ]/g, 'ا');
   // Reset on close, not on open. A native dismissal (back/swipe) while a surah
   // list is open leaves `editing` set; resetting only after reopening presented
   // the tall Android sheet and then immediately re-presented it compact, a
