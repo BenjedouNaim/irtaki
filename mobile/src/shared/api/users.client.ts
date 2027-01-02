@@ -11,6 +11,7 @@ export interface UserListItem {
   role: string;
   gender?: 'Male' | 'Female' | null;
   onboarded?: boolean;
+  archived_on?: string;
   group?: { id: string; name: string; membership_id: string };
 }
 
@@ -29,7 +30,7 @@ export interface ListUsersResponse {
  * API-X04). Omitting `role` returns every role — the directory SCR-32 shows.
  */
 export interface ListUsersParams {
-  view?: 'requests' | 'assigned';
+  view?: 'requests' | 'assigned' | 'archived';
   search?: string;
   gender?: 'Male' | 'Female';
   role?: UserRoleName;
@@ -103,6 +104,18 @@ export interface RegistrationReview {
 }
 export function reviewRegistration(id: string) {
   return apiClient.get<RegistrationReview>('/onboarding/' + id);
+}
+export function setStudentArchived(
+  id: string,
+  membership_id: string,
+  group_id: string,
+  archived: boolean,
+) {
+  return apiClient.patch('/onboarding/' + id + '/archive', {
+    membership_id,
+    group_id,
+    archived,
+  });
 }
 export function placeStudent(user: UserListItem, group: string) {
   return apiClient.patch<{ membership_id: string }>(

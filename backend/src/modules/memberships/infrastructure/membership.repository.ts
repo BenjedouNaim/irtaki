@@ -108,10 +108,11 @@ export class MembershipRepository implements IMembershipRepository {
       .where('m.group_id = :groupId', { groupId });
 
     if (options.asOf) {
-      qb.andWhere('m.started_at <= :asOf', { asOf: options.asOf }).andWhere(
-        '(m.ended_at IS NULL OR m.ended_at >= :asOf)',
-        { asOf: options.asOf },
-      );
+      qb.andWhere('NOT (m.archive_gaps @> CAST(:asOf AS date))')
+        .andWhere('m.started_at <= :asOf', { asOf: options.asOf })
+        .andWhere('(m.ended_at IS NULL OR m.ended_at >= :asOf)', {
+          asOf: options.asOf,
+        });
     } else {
       qb.andWhere('m.state = :state', { state: 'Active' });
     }

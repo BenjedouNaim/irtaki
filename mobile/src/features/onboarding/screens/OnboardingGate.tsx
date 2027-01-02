@@ -15,7 +15,7 @@ import { typography } from '@/shared/theme/typography';
 import { OnboardingHeader } from '../components/OnboardingLayout';
 import { OnboardingScreen } from './OnboardingScreen';
 
-function RegistrationRecorded() {
+function RegistrationRecorded({ archived = false }: { archived?: boolean }) {
   const [busy, setBusy] = useState(false);
   return (
     <View
@@ -26,22 +26,28 @@ function RegistrationRecorded() {
       <OnboardingHeader />
       <View className="flex-1 items-center justify-center px-5 gap-5">
         <View className="w-28 h-28 bg-primary-subtle dark:bg-primary-subtle-dark rounded-full items-center justify-center">
-          <Icon name="circle-check" size={64} tone="brand" />
+          <Icon
+            name={archived ? 'archive' : 'circle-check'}
+            size={64}
+            tone="brand"
+          />
         </View>
         <Text
           accessibilityRole="header"
           className={`${typography.headingXl} text-center text-brand dark:text-brand-dark`}
           style={{ lineHeight: 44 }}
         >
-          تم تسجيل طلبك بنجاح
+          {archived ? 'تمت أرشفة عضويتك' : 'تم تسجيل طلبك بنجاح'}
         </Text>
         <Text
           className={`${typography.bodyLg} text-center text-fg-secondary dark:text-fg-secondary-dark`}
         >
-          سيتواصل معك فريق الإدارة عند توفر مستجدات بشأن تسجيلك.
+          {archived
+            ? 'سجلّك وتقدّمك محفوظان. للعودة إلى حلقة، تواصل مع المشرف.'
+            : 'سيتواصل معك فريق الإدارة عند توفر مستجدات بشأن تسجيلك.'}
         </Text>
       </View>
-      <AccountPrivacyLinks />
+      {!archived && <AccountPrivacyLinks />}
       <Button
         label="تسجيل الخروج"
         variant="ghost"
@@ -98,7 +104,7 @@ export function OnboardingGate() {
       </View>
     );
   return status.data?.completed ? (
-    <RegistrationRecorded />
+    <RegistrationRecorded archived={status.data.archived} />
   ) : (
     <OnboardingScreen
       key={userId}

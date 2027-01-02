@@ -8,7 +8,8 @@ export class ListUsersQueryDto {
     message: 'الدور المحدد غير صالح',
   })
   role?: UserRole;
-  @IsOptional() @IsIn(['requests', 'assigned']) view?: 'requests' | 'assigned';
+  @IsOptional() @IsIn(['requests', 'assigned', 'archived']) view?:
+    'requests' | 'assigned' | 'archived';
   @IsOptional() @IsString() search?: string;
   @IsOptional() @IsIn(['Male', 'Female']) gender?: 'Male' | 'Female';
 

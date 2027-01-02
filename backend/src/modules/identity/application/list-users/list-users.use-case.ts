@@ -57,6 +57,7 @@ export class ListUsersUseCase {
           gender: u.gender,
           onboarded: u.onboarded,
           group: u.group,
+          ...(u.archived_on && { archived_on: u.archived_on }),
         }),
         ...(u.supervisorScope && { supervisor_scope: u.supervisorScope }),
       })),

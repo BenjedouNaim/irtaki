@@ -21,7 +21,9 @@ export interface CompleteOnboardingRequest {
 }
 
 export function getOnboardingStatus() {
-  return apiClient.get<{ completed: boolean }>('/onboarding');
+  return apiClient.get<{ completed: boolean; archived?: boolean }>(
+    '/onboarding',
+  );
 }
 
 export function checkOnboardingPhone(phone_number: string) {

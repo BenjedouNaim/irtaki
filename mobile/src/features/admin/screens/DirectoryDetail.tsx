@@ -15,6 +15,7 @@ import { listGroups } from '@/shared/api/groups.client';
 import {
   reviewRegistration,
   placeStudent,
+  setStudentArchived,
   UserListItem,
 } from '@/shared/api/users.client';
 import { typography } from '@/shared/theme/typography';
@@ -36,7 +37,10 @@ export function DirectoryDetail({
   const both = useAuthStore((s) => s.supervisorScope === 'Both');
   const [choosing, choose] = useState(false);
   const [target, setTarget] = useState<Destination | null>(null);
-  const request = user.role === 'User';
+  const archived = !!user.archived_on;
+  const self = useAuthStore((s) => s.userId === user.id);
+  const [archiving, confirmArchive] = useState(false);
+  const request = !archived && user.role === 'User';
   const review = useQuery({
     queryKey: ['registration', user.id],
     queryFn: () => reviewRegistration(user.id),
@@ -50,13 +54,28 @@ export function DirectoryDetail({
     staleTime: 0,
   });
   const placement = useMutation({
-    mutationFn: (group: Destination) => placeStudent(user, group.id),
-    onSettled: () => setTarget(null),
+    mutationFn: async (group: Destination) => {
+      if ((archiving || archived) && user.group)
+        await setStudentArchived(
+          user.id,
+          user.group.membership_id,
+          group.id,
+          archiving,
+        );
+      else await placeStudent(user, group.id);
+    },
+    onSettled: () => {
+      setTarget(null);
+      confirmArchive(false);
+    },
     onSuccess: async () => {
       await Promise.all(
         [
           ...PROMOTE_USER_ROLE_INVALIDATES,
           ['teacher-group-activity'],
+          ['supervised-coverage'],
+          ['registration', user.id],
+          ['placement-groups'],
           ['teacher-attendance'],
           ['teacher-student-activity'],
         ].map((queryKey) => client.invalidateQueries({ queryKey })),
@@ -69,7 +88,13 @@ export function DirectoryDetail({
   const info = [
     user.email,
     user.gender === 'Male' ? 'ذكر' : user.gender === 'Female' ? 'أنثى' : '',
-    accountRoles(user),
+    ...(archived
+      ? [
+          ...(user.supervisor_scope ? [accountRoles(user)] : []),
+          'تاريخ الأرشفة · ' + user.archived_on,
+          'الحلقة السابقة · ' + user.group?.name,
+        ]
+      : [accountRoles(user)]),
     ...(p
       ? [
           p.existing_student ? 'طالب سابق' : 'تسجيل جديد',
@@ -89,20 +114,26 @@ export function DirectoryDetail({
       'gender' in g &&
       g.gender === user.gender &&
       g.lifecycle_state === 'Active' &&
-      g.id !== user.group?.id,
+      (archived || g.id !== user.group?.id),
   );
   const group = user.group;
   return (
     <View className="flex-1 bg-canvas dark:bg-canvas-dark">
       <TopBar
-        title={choosing ? 'اختيار حلقة' : user.full_name || user.email}
+        title={
+          choosing
+            ? archived
+              ? 'استعادة الطالب · اختر حلقة'
+              : 'اختيار حلقة'
+            : user.full_name || user.email
+        }
         onBack={() => (choosing ? choose(false) : back())}
       />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
         {placement.isError && (
           <Banner
             tone="error"
-            message="تعذّر الإسناد. راجع الحلقة والدور ثم أعد المحاولة."
+            message="تعذّر حفظ التغيير. راجع حالة الطالب والحلقة ثم أعد المحاولة."
           />
         )}
         {choosing ? (
@@ -120,11 +151,14 @@ export function DirectoryDetail({
                 key={g.id}
                 leadingIcon="book"
                 title={g.name}
+                subtitle={
+                  archived && g.id === group?.id ? 'الحلقة السابقة' : undefined
+                }
                 onPress={() => setTarget(g)}
               />
             ))
           ) : (
-            <Banner tone="error" message="لا توجد حلقة أخرى متاحة" />
+            <Banner tone="error" message="لا توجد حلقة متاحة" />
           )
         ) : (
           <>
@@ -162,19 +196,25 @@ export function DirectoryDetail({
                         })
                       }
                     />
-                    <ListRow
-                      title={'التنقل للحلقة · ' + group.name}
-                      leadingIcon="book"
-                      onPress={() =>
-                        router.push({
-                          pathname: '/(app)/admin/groups/[id]',
-                          params: { id: group.id },
-                        })
-                      }
-                    />
+                    {!archived && (
+                      <ListRow
+                        title={'التنقل للحلقة · ' + group.name}
+                        leadingIcon="book"
+                        onPress={() =>
+                          router.push({
+                            pathname: '/(app)/admin/groups/[id]',
+                            params: { id: group.id },
+                          })
+                        }
+                      />
+                    )}
                   </>
                 )}
-                {user.onboarded &&
+                {archived && !self && (
+                  <Button label="استعادة الطالب" onPress={() => choose(true)} />
+                )}
+                {!archived &&
+                  user.onboarded &&
                   (request ||
                     group ||
                     (both && user.role === 'Supervisor')) && (
@@ -191,7 +231,18 @@ export function DirectoryDetail({
                       }
                     />
                   )}
-                {!destination && user.onboarded && (
+                {!destination &&
+                  !archived &&
+                  group &&
+                  !self &&
+                  user.role === 'Student' && (
+                    <Button
+                      variant="outline"
+                      label="أرشفة الطالب"
+                      onPress={() => confirmArchive(true)}
+                    />
+                  )}
+                {!destination && !archived && user.onboarded && (
                   <PromoteUserAction user={user} onPromoted={back} />
                 )}
               </>
@@ -200,13 +251,36 @@ export function DirectoryDetail({
         )}
       </ScrollView>
       <ConfirmationDialog
-        visible={!!target}
+        visible={archiving || !!target}
         weight="standard"
-        title={group ? 'تأكيد النقل' : 'تأكيد الإسناد'}
-        message={`${user.full_name || user.email} · ${group ? 'من ' + group.name + ' ' : ''}إلى حلقة ${target?.name ?? ''}`}
+        confirmLabel={archiving ? 'أرشفة' : archived ? 'استعادة' : 'تأكيد'}
+        title={
+          archiving
+            ? 'أرشفة الطالب؟'
+            : archived
+              ? 'استعادة الطالب؟'
+              : group
+                ? 'تأكيد النقل'
+                : 'تأكيد الإسناد'
+        }
+        message={
+          archiving
+            ? `سيخرج ${user.full_name || user.email} من حلقة ${group?.name}. يبقى سجل النشاط والحضور والتقدّم محفوظًا، ويمكن استعادته لاحقًا.`
+            : archived
+              ? `سيعود ${user.full_name || user.email} إلى الدراسة في حلقة ${target?.name} مع الاحتفاظ بسجلّه وتقدّمه.`
+              : `${user.full_name || user.email} · ${group ? 'من ' + group.name + ' ' : ''}إلى حلقة ${target?.name ?? ''}`
+        }
         loading={placement.isPending}
-        onConfirm={() => target && placement.mutate(target)}
-        onCancel={() => setTarget(null)}
+        onConfirm={() => {
+          const item = archiving ? group : target;
+          if (item) placement.mutate(item);
+        }}
+        onCancel={() => {
+          if (!placement.isPending) {
+            confirmArchive(false);
+            setTarget(null);
+          }
+        }}
       />
     </View>
   );

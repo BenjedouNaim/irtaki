@@ -26,6 +26,7 @@ export const MUTATION_ROUTES: readonly string[] = [
   'PATCH /me/activities/coverage',
   'PATCH /memberships/:id/activities/coverage',
   'PATCH /me',
+  'PATCH /onboarding/:id/archive',
   'PATCH /onboarding/:id/group',
   'PATCH /users/:id/role',
   'POST /groups',

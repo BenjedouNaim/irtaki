@@ -1,4 +1,5 @@
 import {
+  gapsSql,
   correctionsSql,
   parseCorrections,
   type RawCorrection,
@@ -30,6 +31,7 @@ export interface MonitoringGroup {
   recitation_day: number;
 }
 export interface AttendanceStudent {
+  gaps?: [string, string][] | null;
   membership_id: string;
   full_name: string;
   started_at: string;
@@ -113,7 +115,7 @@ export class TeacherMonitoringRepository {
       async (manager) => {
         const group = await this.assignedGroup(manager, viewer, groupId, write);
         const students = await manager.query<AttendanceStudent[]>(
-          `SELECT m.id AS membership_id,m.started_at::text,
+          `SELECT m.id AS membership_id,m.started_at::text,${gapsSql} AS gaps,
                 COALESCE(u.full_name,concat_ws(' ',o.first_name,o.last_name)) AS full_name
          FROM memberships m JOIN users u ON u.id=m.user_id
          JOIN onboarding_registrations o ON o.membership_id=m.id
@@ -164,14 +166,15 @@ export class TeacherMonitoringRepository {
         }
       >
     >(
-      `SELECT m.id AS membership_id,m.started_at::text,u.timezone,COALESCE(u.full_name,concat_ws(' ',o.first_name,o.last_name)) AS full_name,g.id AS group_id,g.name AS group_name,g.recitation_day,
+      `SELECT m.id AS membership_id,m.started_at::text,${gapsSql} AS gaps,m.ended_at::text AS archived_on,u.timezone,COALESCE(u.full_name,concat_ws(' ',o.first_name,o.last_name)) AS full_name,g.id AS group_id,g.name AS group_name,g.recitation_day,
       (${correctionsSql}) AS snapshots,o.memorization_direction,o.old_coverage::text,o.program_coverage::text,
       CASE WHEN $3::uuid IS NOT NULL THEN COALESCE((
         SELECT jsonb_object_agg(w.week_start::text,w.present) FROM student_weekly_attendance w WHERE w.membership_id=m.id
       ),'{}'::jsonb) ELSE '{}'::jsonb END AS attendance_by_week,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('day',a.activity_date::text,'memo_start',a.memo_start,'memo_end',a.memo_end,'memo_done',a.memo_done,'memo_timing',a.memo_timing,'repetition_timing',a.repetition_timing,'tafsir_done',a.tafsir_done,'recent_done',a.recent_done,'rotating_done',a.rotating_done) ORDER BY a.activity_date) FROM student_daily_activities a WHERE a.membership_id=m.id),'[]'::jsonb) AS activities
       FROM memberships m JOIN users u ON u.id=m.user_id JOIN groups g ON g.id=m.group_id JOIN onboarding_registrations o ON o.membership_id=m.id
-      WHERE (g.teacher_id=$1 OR $4::text='Both' OR g.gender=$4) AND g.lifecycle_state='Active' AND m.state='Active' AND ($2::uuid IS NULL OR g.id=$2) AND ($3::uuid IS NULL OR m.id=$3)`,
+      WHERE (g.teacher_id=$1 OR $4::text='Both' OR g.gender=$4) AND ((g.lifecycle_state='Active' AND m.state='Active') OR
+      ($3::uuid IS NOT NULL AND $4::text IS NOT NULL AND m.archived_at IS NOT NULL AND ($4='Both' OR u.gender=$4))) AND ($2::uuid IS NULL OR g.id=$2) AND ($3::uuid IS NULL OR m.id=$3)`,
       [viewerParams(viewer)[0], groupId, membershipId, viewerParams(viewer)[1]],
     );
     return rows.map((r) => ({

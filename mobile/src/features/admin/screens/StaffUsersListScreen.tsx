@@ -8,12 +8,13 @@ import { UserDirectoryRow } from '../components/UserDirectoryRow';
 import { UserRoleFilter, useUsersDirectory } from '../hooks/useUsersDirectory';
 
 /** The server applies the supervisor scope before pagination and filtering. */
-const FILTERS: { key: UserRoleFilter; label: string }[] = [
+const FILTERS: { key: UserRoleFilter | 'archived'; label: string }[] = [
   { key: 'all', label: 'الكل' },
   { key: 'Teacher', label: 'معلّمون' },
   { key: 'Supervisor', label: 'مشرفون' },
 
   { key: 'Student', label: 'طلاب' },
+  { key: 'archived', label: 'الأرشيف' },
 ];
 
 /** UF §24 — 5xx and network never show the server's own message. */
@@ -30,12 +31,19 @@ export function StaffUsersListScreen({
 } = {}) {
   const [selected, select] = useState<UserListItem | null>(null);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<UserRoleFilter>('all');
-  const query = useUsersDirectory(requests ? 'User' : filter, {
-    view: requests ? 'requests' : 'assigned',
-    search: search.trim() || undefined,
-    gender: destination?.gender,
-  });
+  const [filter, setFilter] = useState<UserRoleFilter | 'archived'>('all');
+  const query = useUsersDirectory(
+    requests ? 'User' : filter === 'archived' ? 'all' : filter,
+    {
+      view: requests
+        ? 'requests'
+        : filter === 'archived'
+          ? 'archived'
+          : 'assigned',
+      search: search.trim() || undefined,
+      gender: destination?.gender,
+    },
+  );
   if (selected)
     return (
       <DirectoryDetail
@@ -96,9 +104,11 @@ export function StaffUsersListScreen({
           emptyMessage={
             requests
               ? 'لا توجد طلبات حاليًا'
-              : filter === 'all'
-                ? 'لا مستخدمين بعد'
-                : 'لا مستخدمين بهذا الدور بعد'
+              : filter === 'archived'
+                ? 'لا يوجد طلاب في الأرشيف'
+                : filter === 'all'
+                  ? 'لا مستخدمين بعد'
+                  : 'لا مستخدمين بهذا الدور بعد'
           }
           emptyIcon="users"
           skeletonVariant="row"

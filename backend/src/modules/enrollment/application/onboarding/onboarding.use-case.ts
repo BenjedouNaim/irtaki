@@ -1,3 +1,4 @@
+import type { StudentArchiveChange } from '../../domain/student-archive';
 import type { SupervisorScope } from '../../../identity/domain/user-role.enum';
 import { CoverageSet } from '../../../progress/domain/coverage-set';
 import {
@@ -42,6 +43,14 @@ export class OnboardingUseCase {
     private readonly hizbs: IHizbBoundaryRepository,
   ) {}
 
+  archive(
+    actor: string,
+    id: string,
+    scope: SupervisorScope,
+    change: StudentArchiveChange,
+  ) {
+    return this.registrations.archive(actor, id, scope, change);
+  }
   async review(id: string, scope: SupervisorScope) {
     const [row, surahs] = await Promise.all([
       this.registrations.review(id, scope),
@@ -87,7 +96,7 @@ export class OnboardingUseCase {
     );
   }
   async status(userId: string) {
-    return { completed: await this.registrations.isCompleted(userId) };
+    return this.registrations.status(userId);
   }
 
   async checkPhone(phone: string) {
