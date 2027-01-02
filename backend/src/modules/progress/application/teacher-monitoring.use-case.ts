@@ -146,7 +146,11 @@ export class TeacherMonitoringUseCase {
       async (group, roster, manager) => {
         const week = groupWeek(group, roster, today, offset);
         const students = roster.filter(
-          (student) => student.started_at <= week.week_end,
+          (student) =>
+            student.started_at <= week.week_end &&
+            !student.gaps?.some(
+              ([a, b]) => a <= week.week_start && week.week_end < b,
+            ),
         );
         const marks = await this.repository.getAttendance(
           manager,
@@ -177,7 +181,11 @@ export class TeacherMonitoringUseCase {
             message: 'الأسبوع المحدد غير صالح',
           });
         const students = roster.filter(
-          (student) => student.started_at <= week.week_end,
+          (student) =>
+            student.started_at <= week.week_end &&
+            !student.gaps?.some(
+              ([a, b]) => a <= week.week_start && week.week_end < b,
+            ),
         );
         const submitted = new Set(marks.map((mark) => mark.membership_id));
         if (
@@ -203,8 +211,10 @@ export class TeacherMonitoringUseCase {
     now = new Date(),
   ) {
     const student = await this.repository.student(viewer, membershipId);
-    const centerToday = localDateInTimezone(now, CENTER_TIMEZONE);
-    const activityToday = localDateInTimezone(now, student.timezone);
+    const centerToday =
+      student.archived_on ?? localDateInTimezone(now, CENTER_TIMEZONE);
+    const activityToday =
+      student.archived_on ?? localDateInTimezone(now, student.timezone);
     const week = selectActivityWeek(student, centerToday, offset);
     const { earliest, latest } = attendanceWindow(week.week_start);
     const recordedWeek = Object.keys(student.attendance_by_week)
@@ -223,11 +233,12 @@ export class TeacherMonitoringUseCase {
       hizbs,
     );
     return {
+      ...(student.archived_on && { archived_on: student.archived_on }),
       membership_id: student.membership_id,
       full_name: student.full_name,
       group_name: student.group_name,
       timezone: student.timezone,
-      today: centerToday,
+      today: localDateInTimezone(now, CENTER_TIMEZONE),
       ...week,
       days,
       summary: summarizeActivityWeek(student, days, surahs),

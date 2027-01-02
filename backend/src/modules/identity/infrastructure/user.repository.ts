@@ -19,6 +19,7 @@ import { UserTypeOrmEntity } from './user.typeorm-entity';
 interface RawUserDirectoryRow {
   id: string;
   email: string;
+  archived_on: string | null;
   full_name: string | null;
   role: string;
   supervisor_scope: SupervisorScope | null;
@@ -65,16 +66,16 @@ export class UserRepository implements IUserRepository {
               u.email,
               u.full_name,
               u.role, u.supervisor_scope,u.gender,o.user_id IS NOT NULL AS onboarded,
-              g.id AS group_id,g.name AS group_name,m.id AS membership_id,
+              m.ended_at::text AS archived_on,g.id AS group_id,g.name AS group_name,m.id AS membership_id,
               to_char(u.created_at AT TIME ZONE 'UTC',
                       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
          FROM users u
          LEFT JOIN onboarding_registrations o ON o.user_id=u.id
-         LEFT JOIN memberships m ON m.user_id=u.id AND m.state='Active'
+         LEFT JOIN memberships m ON m.user_id=u.id AND (m.state='Active' OR m.archived_at IS NOT NULL)
          LEFT JOIN groups g ON g.id=m.group_id AND ($5='Both' OR g.gender=$5)
         WHERE ($1::text IS NULL OR u.role = $1::text OR ($1 = 'Supervisor' AND u.supervisor_scope IS NOT NULL))
           AND ($5::text = 'Both' OR u.gender = $5)
-          AND ($6::text IS NULL OR ($6='requests' AND u.role='User' AND o.user_id IS NOT NULL) OR ($6='assigned' AND u.role<>'User'))
+          AND ($6::text IS NULL OR ($6='requests' AND u.role='User' AND o.user_id IS NOT NULL AND m.archived_at IS NULL) OR ($6='assigned' AND u.role<>'User') OR ($6='archived' AND m.archived_at IS NOT NULL AND g.id IS NOT NULL))
           AND ($7::text IS NULL OR strpos(lower(concat_ws(' ',u.full_name,u.email)),lower($7))>0)
           AND ($8::text IS NULL OR u.gender=$8)
           AND ($2::timestamptz IS NULL
@@ -105,6 +106,7 @@ export class UserRepository implements IUserRepository {
         supervisorScope: row.supervisor_scope,
         gender: row.gender,
         onboarded: row.onboarded,
+        archived_on: row.archived_on ?? undefined,
         group: row.group_id
           ? {
               id: row.group_id,
@@ -199,7 +201,7 @@ export class UserRepository implements IUserRepository {
          UPDATE users
             SET role = CASE WHEN $2::text = 'Supervisor' AND role <> 'User' THEN role ELSE $2 END,
                 supervisor_scope = COALESCE(supervisor_scope, $3), updated_at = now()
-          WHERE id = $1 AND role = $4
+          WHERE id = $1 AND role = $4 AND NOT EXISTS (SELECT FROM memberships WHERE user_id=$1 AND archived_at IS NOT NULL)
             AND (($2 = 'Supervisor' AND supervisor_scope IS NULL)
               OR ($2 = 'Teacher' AND role IN ('User','Supervisor')))
             AND EXISTS (SELECT 1 FROM onboarding_registrations WHERE user_id = $1)

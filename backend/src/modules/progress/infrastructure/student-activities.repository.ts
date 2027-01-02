@@ -27,7 +27,10 @@ export interface ActivityRow {
 }
 export type ActivityTarget =
   string | { membershipId: string; scope: SupervisorScope };
+export const gapsSql = `(SELECT jsonb_agg(jsonb_build_array(lower(gap),upper(gap))) FROM unnest(m.archive_gaps) gap)`;
 export interface StudentActivityContext {
+  archived_on?: string | null;
+  gaps?: [string, string][] | null;
   full_name?: string;
   membership_id: string;
   started_at: string;
@@ -98,7 +101,7 @@ export class StudentActivitiesRepository {
         }
       >
     >(
-      `SELECT m.id AS membership_id,COALESCE(u.full_name,concat_ws(' ',o.first_name,o.last_name)) AS full_name,m.started_at::text,m.advanced_through::text,u.timezone,g.recitation_day,g.lifecycle_state,
+      `SELECT m.id AS membership_id,COALESCE(u.full_name,concat_ws(' ',o.first_name,o.last_name)) AS full_name,m.started_at::text,${gapsSql} AS gaps,m.advanced_through::text,u.timezone,g.recitation_day,g.lifecycle_state,
          o.memorization_direction,o.old_coverage::text,o.program_coverage::text
          FROM memberships m JOIN users u ON u.id=m.user_id JOIN groups g ON g.id=m.group_id
          JOIN onboarding_registrations o ON o.membership_id=m.id

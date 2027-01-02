@@ -1,3 +1,4 @@
+import * as groupsApi from '@/shared/api/groups.client';
 import React from 'react';
 import {
   render,
@@ -209,5 +210,78 @@ describe('StaffUsersListScreen (SCR-32, F-ADM-02, Figma 42:395)', () => {
 
     expect(await screen.findByTestId('user-row-u3')).toBeTruthy();
     expect(listUsers).toHaveBeenCalledTimes(2);
+  });
+  it('archives only on confirmation and restores to a selected active group', async () => {
+    const group = { id: 'first', name: 'الفجر', membership_id: 'mem' };
+    const student = {
+      ...user('u1', 'Student', 'عمر سالم'),
+      gender: 'Male' as const,
+      group,
+      onboarded: true,
+    };
+    const page = (data: usersApi.UserListItem[]) => ({
+      data,
+      pagination: lastPage.pagination,
+    });
+    let archived = false;
+    jest
+      .spyOn(usersApi, 'listUsers')
+      .mockImplementation(async (params) =>
+        page(
+          params?.view === 'archived'
+            ? archived
+              ? [{ ...student, role: 'User', archived_on: '2027-01-02' }]
+              : []
+            : archived
+              ? []
+              : [student],
+        ),
+      );
+    const save = jest
+      .spyOn(usersApi, 'setStudentArchived')
+      .mockImplementation(async (_id, _m, _g, flag) => {
+        archived = flag;
+      });
+    jest.spyOn(groupsApi, 'listGroups').mockResolvedValue({
+      data: [
+        { ...group, gender: 'Male', lifecycle_state: 'Active' },
+        {
+          id: 'other',
+          name: 'الفرقان',
+          gender: 'Male',
+          lifecycle_state: 'Active',
+        },
+        {
+          id: 'inactive',
+          name: 'قديمة',
+          gender: 'Male',
+          lifecycle_state: 'Archived',
+        },
+      ],
+    } as Awaited<ReturnType<typeof groupsApi.listGroups>>);
+    renderScreen();
+    const press = async (text: string) =>
+      fireEvent.press(await screen.findByText(text));
+    await press('عمر سالم');
+    await press('أرشفة الطالب');
+    await press('إلغاء');
+    expect(save).not.toHaveBeenCalled();
+    await press('أرشفة الطالب');
+    await press('أرشفة');
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith('u1', 'mem', 'first', true),
+    );
+    await press('الأرشيف');
+    await press('عمر سالم');
+    expect(screen.queryByText('نقل إلى حلقة أخرى')).toBeNull();
+    await press('استعادة الطالب');
+    expect(await screen.findByText('الفجر')).toBeTruthy();
+    expect(screen.queryByText('قديمة')).toBeNull();
+    await press('الفرقان');
+    await press('استعادة');
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith('u1', 'mem', 'other', false),
+    );
+    expect(await screen.findByText('لا يوجد طلاب في الأرشيف')).toBeTruthy();
   });
 });

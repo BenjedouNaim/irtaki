@@ -1,3 +1,7 @@
+import {
+  canChangeArchive,
+  type StudentArchiveChange,
+} from '../domain/student-archive';
 import type { SupervisorScope } from '../../identity/domain/user-role.enum';
 import { canPlaceStudent } from '../domain/roster-placement';
 import {
@@ -48,6 +52,65 @@ export class OnboardingRepository {
     private readonly coverage: CoverageRepository,
   ) {}
 
+  async archive(
+    actor: string,
+    id: string,
+    scope: SupervisorScope,
+    change: StudentArchiveChange,
+  ) {
+    return this.dataSource.transaction(async (manager) => {
+      // Match placement's lock order: account, roster, membership.
+      const [student] = await manager.query<
+        { id: string; role: string; gender: string; timezone: string }[]
+      >(
+        `SELECT u.id,u.role,u.gender,u.timezone FROM users u
+ JOIN onboarding_registrations o ON o.user_id=u.id
+ WHERE u.id=$1 AND o.membership_id=$2 AND ($3::text='Both' OR u.gender=$3) FOR UPDATE OF u,o`,
+        [id, change.membership_id, scope],
+      );
+      if (!student) throw new NotFoundException();
+      const [group] = await manager.query<{ id: string }[]>(
+        `SELECT id FROM groups WHERE id=$1 AND gender=$2 AND ($3 OR lifecycle_state='Active') FOR UPDATE`,
+        [change.group_id, student.gender, change.archived],
+      );
+      if (!group) throw new NotFoundException();
+      const [member] = await manager.query<
+        { group_id: string; archived: boolean }[]
+      >(
+        `SELECT group_id, archived_at IS NOT NULL AS archived FROM memberships
+ WHERE id=$1 AND user_id=$2 AND (state='Active' OR archived_at IS NOT NULL) FOR UPDATE`,
+        [change.membership_id, id],
+      );
+      if (
+        !member ||
+        !canChangeArchive(actor, { ...student, ...member }, change)
+      )
+        throw new ConflictException({
+          error: 'INVALID_ARCHIVE',
+          message: 'تعذّر تغيير حالة الطالب. راجع بياناته الحالية.',
+        });
+      if (change.archived) {
+        await manager.query(
+          `UPDATE memberships SET state='Terminated',archived_at=now(),ended_by=$2,
+ ended_at=greatest(started_at,(now() AT TIME ZONE $3)::date),updated_at=now() WHERE id=$1`,
+          [change.membership_id, actor, student.timezone],
+        );
+      } else {
+        // Only full days away are excluded. Both boundary days can contain activity.
+        await manager.query(
+          `UPDATE memberships SET state='Active',group_id=$2,updated_at=now(),
+ archive_gaps=archive_gaps + datemultirange(daterange(ended_at+1,greatest(ended_at+1,(now() AT TIME ZONE $3)::date),'[)')),
+ archived_at=NULL,ended_at=NULL,ended_by=NULL WHERE id=$1`,
+          [change.membership_id, group.id, student.timezone],
+        );
+      }
+      await manager.query(
+        `UPDATE users SET role=CASE WHEN NOT $2 THEN 'Student' WHEN supervisor_scope IS NULL THEN 'User' ELSE 'Supervisor' END,updated_at=now() WHERE id=$1`,
+        [id, change.archived],
+      );
+      return { membership_id: change.membership_id, archived: change.archived };
+    });
+  }
   async review(id: string, scope: SupervisorScope) {
     const [row] = await this.dataSource.query<RegistrationReview[]>(
       `SELECT o.existing_student,o.phone_number,o.birth_date::text,o.country_code,o.city,o.occupation,o.memorization_direction,o.old_coverage::text,o.program_coverage::text
@@ -81,6 +144,18 @@ export class OnboardingRepository {
         [id, scope],
       );
       if (!student) throw new NotFoundException();
+      if (
+        (
+          await manager.query<{ id: string }[]>(
+            'SELECT id FROM memberships WHERE user_id=$1 AND archived_at IS NOT NULL',
+            [id],
+          )
+        ).length
+      )
+        throw new ConflictException({
+          error: 'STUDENT_ARCHIVED',
+          message: 'استعد الطالب من الأرشيف أولًا.',
+        });
       // Lock both rosters in stable order against attendance saves and archive operations.
       const groups = await manager.query<
         { id: string; gender: string; lifecycle_state: string }[]
@@ -144,14 +219,19 @@ export class OnboardingRepository {
       return { membership_id: member.id };
     });
   }
-  async isCompleted(userId: string): Promise<boolean> {
-    const rows = await this.dataSource.query<Array<{ completed: boolean }>>(
-      'SELECT EXISTS (SELECT 1 FROM onboarding_registrations WHERE user_id = $1) AS completed',
+  async status(userId: string) {
+    const [row] = await this.dataSource.query<
+      { completed: boolean; archived: boolean }[]
+    >(
+      `SELECT EXISTS (SELECT FROM onboarding_registrations WHERE user_id=$1) AS completed,
+ EXISTS (SELECT FROM memberships WHERE user_id=$1 AND archived_at IS NOT NULL) AS archived`,
       [userId],
     );
-    return rows[0].completed;
+    return {
+      completed: row.completed,
+      ...(row.archived && { archived: true }),
+    };
   }
-
   // Do not reveal whether an unclaimed phone number matches a roster or the group identity.
   async checkPhone(phone: string): Promise<void> {
     const rows = await this.dataSource.query<Array<{ claimed: boolean }>>(

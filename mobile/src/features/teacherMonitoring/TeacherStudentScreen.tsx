@@ -36,7 +36,13 @@ export function TeacherStudentScreen({
   });
   return (
     <View className="flex-1 bg-canvas dark:bg-canvas-dark">
-      <TopBar title={data?.full_name ?? 'الطالب'} />
+      <TopBar
+        title={
+          data?.archived_on
+            ? data.full_name + ' · مؤرشف'
+            : (data?.full_name ?? 'الطالب')
+        }
+      />
       <View className="px-4 pb-3">
         <SegmentedControl
           options={[
@@ -64,7 +70,7 @@ export function TeacherStudentScreen({
           className="flex-1"
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
         >
-          {supervisor && (
+          {supervisor && !data.archived_on && (
             <View className="mb-3">
               <Button
                 label="تعديل المحفوظ"

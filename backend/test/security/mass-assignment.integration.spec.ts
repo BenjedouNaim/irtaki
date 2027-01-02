@@ -556,6 +556,25 @@ describe('Mass assignment across every mutation endpoint (F-TEST-03, TS §16/§3
       },
     },
     {
+      id: 'PATCH /onboarding/:id/archive',
+      method: 'patch',
+      route: 'PATCH /onboarding/:id/archive',
+      outcome: 'rejected-by-allow-list',
+      injected: { role: 'Supervisor' },
+      prepare: async () => {
+        const target = await registerActor(UserRole.User);
+        return {
+          path: `/api/v1/onboarding/${target.userId}/archive`,
+          body: { group_id: groupId, membership_id: groupId, archived: true },
+          token: admin.accessToken,
+          context: { targetId: target.userId },
+        };
+      },
+      assertNotApplied: async (prepared) => {
+        expect(await roleOf(prepared.context.targetId)).toBe('User');
+      },
+    },
+    {
       id: 'PATCH /onboarding/:id/group',
       method: 'patch',
       route: 'PATCH /onboarding/:id/group',

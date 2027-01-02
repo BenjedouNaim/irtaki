@@ -36,7 +36,8 @@ export function UserDirectoryRow({
   onOpen,
   testID = `user-row-${user.id}`,
 }: UserDirectoryRowProps) {
-  const label = accountRoles(user);
+  const label =
+    user.archived_on && !user.supervisor_scope ? 'مؤرشف' : accountRoles(user);
   const hasName = Boolean(user.full_name?.trim());
   const title = user.full_name?.trim() || user.email;
   const subtitle = user.group
@@ -52,7 +53,12 @@ export function UserDirectoryRow({
       className={`${rowStart} items-center gap-3 rounded-md bg-surface dark:bg-surface-dark border border-line dark:border-line-dark px-3 py-3`}
     >
       <View className="w-10 h-10 rounded-full items-center justify-center bg-primary-subtle dark:bg-primary-subtle-dark">
-        <Icon name={ROLE_ICONS[user.role] ?? 'user'} tone="brand" />
+        <Icon
+          name={
+            user.archived_on ? 'archive' : (ROLE_ICONS[user.role] ?? 'user')
+          }
+          tone="brand"
+        />
       </View>
       <View className="flex-1">
         <Text
@@ -76,6 +82,10 @@ export function UserDirectoryRow({
 }
 
 export function accountRoles(user: UserListItem) {
+  if (user.archived_on && user.supervisor_scope)
+    return (
+      'مشرف · ' + SCOPE_LABELS[user.supervisor_scope] + ' · عضوية الطالب مؤرشفة'
+    );
   return user.supervisor_scope
     ? `${user.role !== 'Supervisor' ? roleLabel(user.role) + ' · ' : ''}مشرف · ${SCOPE_LABELS[user.supervisor_scope]}`
     : roleLabel(user.role);

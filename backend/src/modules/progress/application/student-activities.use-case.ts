@@ -404,7 +404,10 @@ export function describeActivityDays(
   const direction = student.memorization_direction;
   if (!direction) return dates.map((date) => ({ date, activity: null }));
   const eligibleDates = dates.filter(
-    (date) => date >= student.started_at && date <= today,
+    (date) =>
+      date >= student.started_at &&
+      date <= today &&
+      !student.gaps?.some(([a, b]) => a <= date && date < b),
   );
   const plans = planForDates(
     { ...student, memorization_direction: direction },
@@ -525,6 +528,7 @@ function previousDayAvailable(
   // The client owns the deadline. Never replan yesterday under already recorded work today.
   return (
     yesterday >= context.started_at &&
+    !context.gaps?.some(([a, b]) => a <= yesterday && yesterday < b) &&
     (!context.advanced_through || yesterday > context.advanced_through) &&
     !context.activities.some((a) => a.day === calendarDate) &&
     !context.corrections?.some((c) => c.date === calendarDate)

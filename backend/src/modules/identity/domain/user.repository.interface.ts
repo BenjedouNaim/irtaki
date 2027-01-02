@@ -21,6 +21,7 @@ export interface UserDirectoryRecord {
   fullName: string | null;
   role: UserRole;
   supervisorScope?: SupervisorScope | null;
+  archived_on?: string;
   group?: { id: string; name: string; membership_id: string };
   gender?: string;
   onboarded?: boolean;
@@ -34,7 +35,7 @@ export interface UsersCursor {
 }
 
 export interface FindUsersPageParams {
-  view?: 'requests' | 'assigned';
+  view?: 'requests' | 'assigned' | 'archived';
   search?: string;
   filterGender?: string;
   gender?: SupervisorScope;

@@ -1343,6 +1343,129 @@ describe('Onboarding — roster claim and registration', () => {
         .memorization_direction,
     ).toBe('reverse');
   });
+  it('archives without deleting history, limits access and restores the same membership once', async () => {
+    const phone = '+21620123671';
+    await link(phone);
+    const student = await signIn();
+    await post(student.access_token, { ...base, phone_number: phone }).expect(
+      200,
+    );
+    const [member] = await db.query<{ id: string }[]>(
+      'SELECT id FROM memberships WHERE user_id=$1',
+      [student.id],
+    );
+    const admin = (await signInFixture(app, 'admin@irtaki.tn')).body;
+    const teacher = (await signInFixture(app, 'teacher1@irtaki.tn')).body;
+    const scoped = await signIn();
+    const scope = (gender: string) =>
+      db.query(
+        "UPDATE users SET role='Supervisor', supervisor_scope=$2 WHERE id=$1",
+        [scoped.id, gender],
+      );
+    const path = '/api/v1/onboarding/' + student.id;
+    const change = (token: string, archived: boolean, group = groupId) =>
+      http()
+        .patch(path + '/archive')
+        .set('Authorization', 'Bearer ' + token)
+        .send({ membership_id: member.id, group_id: group, archived });
+    const get = (token: string, url: string) =>
+      http()
+        .get('/api/v1/' + url)
+        .set('Authorization', 'Bearer ' + token);
+    const history = 'memberships/' + member.id + '/activities';
+    const before = await get(student.access_token, 'me/activities').expect(200);
+    await scope('Female');
+    await change(scoped.access_token, true).expect(404);
+    for (const caller of [student, teacher])
+      await change(caller.access_token, true).expect(403);
+    await scope('Male');
+    await change(scoped.access_token, true).expect(200);
+    await change(scoped.access_token, true).expect(409);
+    await get(student.access_token, 'onboarding').expect(200, {
+      completed: true,
+      archived: true,
+    });
+    await get(student.access_token, 'me/activities').expect(403);
+    await get(teacher.access_token, history).expect(403);
+    await get(scoped.access_token, history)
+      .expect(200)
+      .expect((r) =>
+        expect(r.body).toMatchObject({
+          archived_on: expect.any(String) as string,
+          progress: (before.body as Activities).progress,
+        }),
+      );
+    const list = async (token: string, view: string) =>
+      (
+        (await get(token, 'users?view=' + view + '&limit=100').expect(200))
+          .body as { data: { id: string }[] }
+      ).data.map((u) => u.id);
+    expect(await list(scoped.access_token, 'archived')).toContain(student.id);
+    for (const view of ['assigned', 'requests'])
+      expect(await list(admin.access_token, view)).not.toContain(student.id);
+    await http()
+      .patch(path + '/group')
+      .set('Authorization', 'Bearer ' + admin.access_token)
+      .send({ group_id: groupId })
+      .expect(409);
+    await scope('Female');
+    expect(await list(scoped.access_token, 'archived')).not.toContain(
+      student.id,
+    );
+    await get(scoped.access_token, history).expect(403);
+    await change(scoped.access_token, false).expect(404);
+    await change(admin.access_token, false, uuidv7()).expect(404);
+    const pair = await Promise.all([
+      change(admin.access_token, false),
+      change(admin.access_token, false),
+    ]);
+    expect(pair.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await list(admin.access_token, 'archived')).not.toContain(
+      student.id,
+    );
+    await get(student.access_token, 'me/activities')
+      .expect(200)
+      .expect((r) =>
+        expect((r.body as Activities).progress).toEqual(
+          (before.body as Activities).progress,
+        ),
+      );
+    await get(teacher.access_token, history).expect(200);
+    // A student who also supervises keeps that independent role while away.
+    await db.query("UPDATE users SET supervisor_scope='Male' WHERE id=$1", [
+      student.id,
+    ]);
+    await http()
+      .patch(path + '/archive')
+      .set('Authorization', 'Bearer ' + student.access_token)
+      .set('X-Active-Role', 'Supervisor')
+      .send({ group_id: groupId, membership_id: member.id, archived: true })
+      .expect(409);
+    await change(admin.access_token, true).expect(200);
+    expect(
+      await db.query('SELECT role,supervisor_scope FROM users WHERE id=$1', [
+        student.id,
+      ]),
+    ).toEqual([{ role: 'Supervisor', supervisor_scope: 'Male' }]);
+    await db.query(
+      'UPDATE memberships SET started_at=current_date-16,ended_at=current_date-12 WHERE id=$1',
+      [member.id],
+    );
+    await scope('Male');
+    await change(scoped.access_token, false).expect(200);
+    expect(
+      await db.query('SELECT role,supervisor_scope FROM users WHERE id=$1', [
+        student.id,
+      ]),
+    ).toEqual([{ role: 'Student', supervisor_scope: 'Male' }]);
+    const { body } = (await get(
+      teacher.access_token,
+      history + '?week_offset=1',
+    ).expect(200)) as { body: { days: { date: string; activity: unknown }[] } };
+    expect(
+      body.days.filter((day) => day.activity === null).length,
+    ).toBeGreaterThanOrEqual(4);
+  });
   it('limits coverage reads and writes to supervisors in scope and detects concurrent student edits', async () => {
     const phone = '+21620123983';
     await link(phone);

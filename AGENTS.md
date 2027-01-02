@@ -6,6 +6,16 @@ If you (the agent) find this file inaccurate after a change you made, correct it
 
 ---
 
+## Student archive (2027-01-02)
+
+Supervisors can archive students within their scope from المستخدمون.
+GET /users?view=archived lists archived students separately from الطلبات.
+PATCH /onboarding/:id/archive removes the student from the active roster or
+restores the same membership to a selected active حلقة of the same gender,
+including the previous one. Preserve any supervisor role, activity, attendance
+and memorization history. Archived history is read-only for supervisors.
+This flow is distinct from legacy membership termination and account deletion.
+
 ## Approved memorization corrections (2026-12-30)
 
 Students can edit both old and program memorization from التقدّم using the

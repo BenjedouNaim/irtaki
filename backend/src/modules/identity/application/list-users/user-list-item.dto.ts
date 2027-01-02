@@ -6,6 +6,7 @@ export class UserListItemDto {
   email!: string;
   full_name!: string | null;
   role!: UserRole;
+  archived_on?: string;
   group?: { id: string; name: string; membership_id: string };
   gender?: string;
   onboarded?: boolean;

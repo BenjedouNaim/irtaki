@@ -43,7 +43,7 @@ export function ActivityWeekPicker({
 }: {
   data: Pick<
     ActivityWeek,
-    'week_start' | 'week_end' | 'week_offset' | 'has_previous'
+    'archived_on' | 'week_start' | 'week_end' | 'week_offset' | 'has_previous'
   >;
   onWeekChange: (offset: number) => void;
   disabled?: boolean;
@@ -62,7 +62,11 @@ export function ActivityWeekPicker({
         <Text
           className={`${typography.headingSm} text-brand dark:text-brand-dark`}
         >
-          {offset === 0 ? 'الأسبوع الحالي' : 'أسبوع سابق'}
+          {offset === 0
+            ? data.archived_on
+              ? 'أسبوع الأرشفة'
+              : 'الأسبوع الحالي'
+            : 'أسبوع سابق'}
         </Text>
         <Text
           className={`${typography.bodySm} text-fg-secondary dark:text-fg-secondary-dark`}

@@ -98,6 +98,7 @@ export interface ActivityWeekSummary {
   reviewed_pages?: { recent: number; rotating: number };
 }
 export interface ActivityWeek {
+  archived_on?: string;
   today: string;
   timezone: string;
   week_start: string;

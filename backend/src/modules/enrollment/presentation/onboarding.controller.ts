@@ -1,5 +1,5 @@
 import type { SupervisorScope } from '../../identity/domain/user-role.enum';
-import { IsUUID, IsOptional } from 'class-validator';
+import { IsBoolean, IsUUID, IsOptional } from 'class-validator';
 import { Param, ParseUUIDPipe, Patch } from '@nestjs/common';
 import {
   Body,
@@ -26,6 +26,11 @@ interface AuthenticatedRequest extends Request {
   user: { id: string; supervisorScope: SupervisorScope };
 }
 
+class ArchiveDto {
+  @IsUUID() membership_id!: string;
+  @IsUUID() group_id!: string;
+  @IsBoolean() archived!: boolean;
+}
 class PlacementDto {
   @IsUUID() group_id!: string;
   @IsOptional() @IsUUID() from_group_id?: string;
@@ -36,6 +41,20 @@ class PlacementDto {
 export class OnboardingController {
   constructor(private readonly onboarding: OnboardingUseCase) {}
 
+  @Roles(UserRole.Supervisor)
+  @Patch(':id/archive')
+  archive(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ArchiveDto,
+  ) {
+    return this.onboarding.archive(
+      req.user.id,
+      id,
+      req.user.supervisorScope,
+      dto,
+    );
+  }
   @Roles(UserRole.Supervisor)
   @Get(':id')
   review(

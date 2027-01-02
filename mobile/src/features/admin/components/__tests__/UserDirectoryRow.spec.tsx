@@ -82,3 +82,17 @@ describe('UserDirectoryRow (SCR-32, Figma 42:437)', () => {
     ).toBeDefined();
   });
 });
+
+it('keeps supervision visible when only student membership is archived', () => {
+  const { getByTestId } = renderRow(
+    user({
+      role: 'Supervisor',
+      supervisor_scope: 'Female',
+      archived_on: '2027-01-02',
+      group: { id: 'g', membership_id: 'm', name: 'الفجر' },
+    }),
+  );
+  expect(getByTestId('user-row-u1-subtitle')).toHaveTextContent(
+    'مشرف · إناث · عضوية الطالب مؤرشفة · الفجر',
+  );
+});
